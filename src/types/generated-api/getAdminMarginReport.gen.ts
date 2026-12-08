@@ -204,7 +204,6 @@ export type GetAdminMarginReportResponses = {
        */
       sellerShare: number;
       status:
-        | 'AWAITING_PAYMENT'
         | 'CANCELLED'
         | 'CONFIRMED'
         | 'PARTIALLY_SHIPPED'

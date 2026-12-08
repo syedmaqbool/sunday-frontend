@@ -201,7 +201,7 @@ export type GetAdminOrderResponses = {
         shippingPhone: string;
         shippingPostal: string;
         size: string;
-        status: 'AWAITING_PAYMENT' | 'CANCELLED' | 'CONFIRMED' | 'SHIPPED' | 'DELIVERED';
+        status: 'CANCELLED' | 'CONFIRMED' | 'SHIPPED' | 'DELIVERED';
         subcategory: string;
         /**
          * PKR amount as a number.
@@ -224,7 +224,6 @@ export type GetAdminOrderResponses = {
        */
       platformFeeAmount: number;
       refundStatus: 'REFUND_FAILED' | 'REFUND_REQUIRED' | 'REFUNDED' | 'REFUNDING' | null;
-      restorableListingIds?: Array<string>;
       sellerIncentives: Array<{
         id: string;
         sellerId: string;
@@ -249,7 +248,6 @@ export type GetAdminOrderResponses = {
       shippingPhone: string;
       shippingPostal: string;
       status:
-        | 'AWAITING_PAYMENT'
         | 'CANCELLED'
         | 'CONFIRMED'
         | 'PARTIALLY_SHIPPED'

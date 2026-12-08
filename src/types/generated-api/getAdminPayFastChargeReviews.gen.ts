@@ -88,6 +88,7 @@ export type GetAdminPayFastChargeReviewsResponses = {
     data: Array<{
       id: string;
       boostPurchaseId: null | string;
+      checkoutSessionId: null | string;
       orderId: null | string;
       transactionId: null | string;
       amount: number;

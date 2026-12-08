@@ -3,10 +3,6 @@
 export type CreateListingBoostData = {
   body: {
     packageId: string;
-    proofFileId?: string;
-    senderAccountNumber?: string;
-    senderAccountTitle?: string;
-    senderBankName?: string;
   };
   path: {
     listingId: string;
@@ -189,18 +185,6 @@ export type CreateListingBoostResponses = {
         createdAt: string;
         updatedAt: string;
       }>;
-      paymentInstructions?: {
-        accountIban: string;
-        accountNumber: string;
-        accountTitle: string;
-        bankOrWalletLabel: string;
-      };
-      paymentSubmission?: {
-        id: string;
-        proofFileId: string;
-        status: 'SUBMITTED' | 'RESUBMISSION_REQUESTED' | 'APPROVED' | 'REJECTED';
-        createdAt: string;
-      };
       status:
         | 'PENDING_PAYMENT'
         | 'PAYMENT_EXPIRED'

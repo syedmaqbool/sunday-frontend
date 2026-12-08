@@ -7,7 +7,7 @@ export type GetMySalesData = {
     page?: number;
     size?: number;
     sortOrder?: 'asc' | 'desc';
-    status?: 'AWAITING_PAYMENT' | 'CANCELLED' | 'CONFIRMED' | 'SHIPPED' | 'DELIVERED';
+    status?: 'CANCELLED' | 'CONFIRMED' | 'SHIPPED' | 'DELIVERED';
     sortBy?: 'createdAt' | 'updatedAt';
   };
   url: '/api/v1/me/sales';
@@ -134,7 +134,7 @@ export type GetMySalesResponses = {
       shippingPhone: string;
       shippingPostal: string;
       size: string;
-      status: 'AWAITING_PAYMENT' | 'CANCELLED' | 'CONFIRMED' | 'SHIPPED' | 'DELIVERED';
+      status: 'CANCELLED' | 'CONFIRMED' | 'SHIPPED' | 'DELIVERED';
       subcategory: string;
       /**
        * PKR amount as a number.

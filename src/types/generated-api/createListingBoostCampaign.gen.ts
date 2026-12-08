@@ -2,10 +2,6 @@
 
 export type CreateListingBoostCampaignData = {
   body: {
-    proofFileId?: string;
-    senderAccountNumber?: string;
-    senderAccountTitle?: string;
-    senderBankName?: string;
     placement: 'SEARCH' | 'FOR_YOU';
     endsAt: string;
     startsAt: string;
@@ -192,18 +188,6 @@ export type CreateListingBoostCampaignResponses = {
         createdAt: string;
         updatedAt: string;
       }>;
-      paymentInstructions?: {
-        accountIban: string;
-        accountNumber: string;
-        accountTitle: string;
-        bankOrWalletLabel: string;
-      };
-      paymentSubmission?: {
-        id: string;
-        proofFileId: string;
-        status: 'SUBMITTED' | 'RESUBMISSION_REQUESTED' | 'APPROVED' | 'REJECTED';
-        createdAt: string;
-      };
       status:
         | 'PENDING_PAYMENT'
         | 'PAYMENT_EXPIRED'

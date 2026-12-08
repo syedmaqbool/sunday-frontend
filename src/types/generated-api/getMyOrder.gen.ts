@@ -173,7 +173,7 @@ export type GetMyOrderResponses = {
         shippingPhone: string;
         shippingPostal: string;
         size: string;
-        status: 'AWAITING_PAYMENT' | 'CANCELLED' | 'CONFIRMED' | 'SHIPPED' | 'DELIVERED';
+        status: 'CANCELLED' | 'CONFIRMED' | 'SHIPPED' | 'DELIVERED';
         subcategory: string;
         /**
          * PKR amount as a number.
@@ -196,7 +196,6 @@ export type GetMyOrderResponses = {
        */
       platformFeeAmount: number;
       refundStatus: 'REFUND_FAILED' | 'REFUND_REQUIRED' | 'REFUNDED' | 'REFUNDING' | null;
-      restorableListingIds?: Array<string>;
       sellerIncentives: Array<{
         id: string;
         sellerId: string;
@@ -221,7 +220,6 @@ export type GetMyOrderResponses = {
       shippingPhone: string;
       shippingPostal: string;
       status:
-        | 'AWAITING_PAYMENT'
         | 'CANCELLED'
         | 'CONFIRMED'
         | 'PARTIALLY_SHIPPED'
@@ -246,8 +244,6 @@ export type GetMyOrderResponses = {
       paidAt: string | null;
       createdAt: string;
       updatedAt: string;
-      canCancel: boolean;
-      canResubmit: boolean;
       manualPaymentSubmission?: {
         id: string;
         orderId: string;

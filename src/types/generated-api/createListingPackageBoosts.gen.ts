@@ -2,10 +2,6 @@
 
 export type CreateListingPackageBoostsData = {
   body: {
-    proofFileId?: string;
-    senderAccountNumber?: string;
-    senderAccountTitle?: string;
-    senderBankName?: string;
     packageIds: Array<string>;
   };
   path: {
@@ -190,18 +186,6 @@ export type CreateListingPackageBoostsResponses = {
         createdAt: string;
         updatedAt: string;
       }>;
-      paymentInstructions?: {
-        accountIban: string;
-        accountNumber: string;
-        accountTitle: string;
-        bankOrWalletLabel: string;
-      };
-      paymentSubmission?: {
-        id: string;
-        proofFileId: string;
-        status: 'SUBMITTED' | 'RESUBMISSION_REQUESTED' | 'APPROVED' | 'REJECTED';
-        createdAt: string;
-      };
       status:
         | 'PENDING_PAYMENT'
         | 'PAYMENT_EXPIRED'

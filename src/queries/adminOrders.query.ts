@@ -1,14 +1,11 @@
-import type { AdminOrderListParameters, ManualPaymentReviewPayload } from '@/types/adminOrder.type';
+import type { AdminOrderListParameters } from '@/types/adminOrder.type';
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
-  approveAdminManualPayment,
   cancelAdminOrder,
   getAdminOrder,
   getPaymentProofFile,
   listAdminOrders,
   listReservedListings,
-  rejectAdminManualPayment,
-  requestAdminManualPaymentResubmission,
 } from '@/services/adminOrders.service';
 
 export const adminOrdersQueryKey = {
@@ -63,40 +60,11 @@ async function invalidateAdminOrderQueries(
   ]);
 }
 
-export function useApproveAdminManualPaymentMutation() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: approveAdminManualPayment,
-    onSuccess: (_response, orderId) => invalidateAdminOrderQueries(queryClient, orderId),
-  });
-}
-
 export function useCancelAdminOrderMutation() {
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: cancelAdminOrder,
     onSuccess: (_response, orderId) => invalidateAdminOrderQueries(queryClient, orderId),
-  });
-}
-
-export function useRejectAdminManualPaymentMutation() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: ({ orderId, payload }: { orderId: string; payload: ManualPaymentReviewPayload }) =>
-      rejectAdminManualPayment(orderId, payload),
-    onSuccess: (_response, { orderId }) => invalidateAdminOrderQueries(queryClient, orderId),
-  });
-}
-
-export function useRequestAdminManualPaymentResubmissionMutation() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: ({ orderId, payload }: { orderId: string; payload: ManualPaymentReviewPayload }) =>
-      requestAdminManualPaymentResubmission(orderId, payload),
-    onSuccess: (_response, { orderId }) => invalidateAdminOrderQueries(queryClient, orderId),
   });
 }

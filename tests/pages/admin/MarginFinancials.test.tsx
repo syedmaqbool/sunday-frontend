@@ -31,7 +31,11 @@ vi.mock('@/pages/AdminDashboard', async () => {
   return { default: () => <Outlet /> };
 });
 
-function createOrder(overrides: Partial<AdminMarginReportOrder> = {}): AdminMarginReportOrder {
+type AdminMarginOrderFixture = Omit<AdminMarginReportOrder, 'status'> & {
+  status: AdminMarginReportOrder['status'] | 'AWAITING_PAYMENT';
+};
+
+function createOrder(overrides: Partial<AdminMarginOrderFixture> = {}): AdminMarginReportOrder {
   return {
     id: 'order-12345678',
     bankNames: 'HBL',
@@ -68,7 +72,7 @@ function createOrder(overrides: Partial<AdminMarginReportOrder> = {}): AdminMarg
     status: 'DELIVERED',
     createdAt: '2026-09-28T15:00:00.000Z',
     ...overrides,
-  };
+  } as AdminMarginReportOrder;
 }
 
 function createReport(

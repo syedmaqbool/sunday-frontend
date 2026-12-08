@@ -1,57 +1,19 @@
 import type { AdminManualPaymentSubmission } from '@/types/adminOrder.type';
-import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery } from '@tanstack/react-query';
 import { format } from 'date-fns';
-import { AlertCircle, CheckCircle2, Clock3, FileWarning, Loader2 } from 'lucide-react';
+import { AlertCircle, FileWarning, Loader2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { useForm } from 'react-hook-form';
-import { toast } from 'sonner';
-import { z } from 'zod';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from '@/components/ui/form';
-import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utilities';
-import {
-  getAdminOrderOptions,
-  getAdminPaymentProofOptions,
-  useApproveAdminManualPaymentMutation,
-  useRejectAdminManualPaymentMutation,
-  useRequestAdminManualPaymentResubmissionMutation,
-} from '@/queries/adminOrders.query';
-
-const reviewFormSchema = z
-  .object({
-    action: z.enum(['approve', 'reject', 'resubmit']),
-    reviewNote: z.string(),
-  })
-  .superRefine((values, context) => {
-    if (values.action !== 'approve' && values.reviewNote.trim().length === 0) {
-      context.addIssue({
-        path: ['reviewNote'],
-        code: z.ZodIssueCode.custom,
-        message: 'A reason is required for this action.',
-      });
-    }
-  });
-
-type ReviewFormValues = z.infer<typeof reviewFormSchema>;
+import { getAdminOrderOptions, getAdminPaymentProofOptions } from '@/queries/adminOrders.query';
 
 export function maskSenderAccountNumber(accountNumber: string) {
   if (accountNumber.length <= 4) return '••••';
@@ -86,11 +48,6 @@ export function AdminManualPaymentReviewDialog({
 }) {
   const [previewFailed, setPreviewFailed] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
-  const form = useForm<ReviewFormValues>({
-    defaultValues: { action: 'approve', reviewNote: '' },
-    resolver: zodResolver(reviewFormSchema),
-  });
 
   const orderQuery = useQuery(getAdminOrderOptions(orderId ?? 'missing', Boolean(orderId)));
   const order = orderQuery.data?.data;
@@ -103,17 +60,9 @@ export function AdminManualPaymentReviewDialog({
     [order?.manualPaymentSubmissions, submissionId],
   );
   const proofQuery = useQuery(getAdminPaymentProofOptions(currentSubmission?.proofFileId));
-  const approveMutation = useApproveAdminManualPaymentMutation();
-  const rejectMutation = useRejectAdminManualPaymentMutation();
-  const resubmissionMutation = useRequestAdminManualPaymentResubmissionMutation();
-  const isMutating =
-    approveMutation.isPending || rejectMutation.isPending || resubmissionMutation.isPending;
-
   useEffect(() => {
     setPreviewFailed(false);
-    setActionError(null);
-    form.reset({ action: 'approve', reviewNote: '' });
-  }, [form, orderId]);
+  }, [orderId]);
 
   useEffect(() => {
     if (!proofQuery.data) {
@@ -125,39 +74,6 @@ export function AdminManualPaymentReviewDialog({
     setPreviewUrl(nextUrl);
     return () => URL.revokeObjectURL(nextUrl);
   }, [proofQuery.data]);
-
-  const submitReview = async (values: ReviewFormValues) => {
-    if (!orderId || !currentSubmission || currentSubmission.status !== 'SUBMITTED' || !canReview)
-      return;
-
-    setActionError(null);
-    try {
-      if (values.action === 'approve') {
-        await approveMutation.mutateAsync(orderId);
-        toast.success('Manual payment approved.');
-      } else if (values.action === 'reject') {
-        await rejectMutation.mutateAsync({
-          orderId,
-          payload: { reviewNote: values.reviewNote.trim() },
-        });
-        toast.success('Manual payment rejected.');
-      } else {
-        await resubmissionMutation.mutateAsync({
-          orderId,
-          payload: { reviewNote: values.reviewNote.trim() },
-        });
-        toast.success('Resubmission requested.');
-      }
-      onClose();
-    } catch (error) {
-      setActionError(error instanceof Error ? error.message : 'The review could not be saved.');
-    }
-  };
-
-  const runAction = (action: ReviewFormValues['action']) => {
-    form.setValue('action', action);
-    void form.handleSubmit(submitReview)();
-  };
 
   return (
     <Dialog onOpenChange={open => !open && onClose()} open={Boolean(orderId)}>
@@ -342,81 +258,6 @@ export function AdminManualPaymentReviewDialog({
                     </div>
                   ))}
                 </div>
-
-                {currentSubmission.status === 'SUBMITTED' && !canReview && (
-                  <Alert>
-                    <Clock3 className="h-4 w-4" />
-                    <AlertDescription>
-                      You can view this submission, but ORDERS_UPDATE permission is required to
-                      review it.
-                    </AlertDescription>
-                  </Alert>
-                )}
-
-                {currentSubmission.status === 'SUBMITTED' && canReview && (
-                  <Form {...form}>
-                    <form onSubmit={event => event.preventDefault()} className="space-y-4">
-                      <FormField
-                        name="reviewNote"
-                        control={form.control}
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>Reason for rejection or resubmission</FormLabel>
-                            <FormControl>
-                              <Textarea
-                                {...field}
-                                disabled={isMutating}
-                                placeholder="Required for reject and request resubmission"
-                                rows={3}
-                              />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-                      {actionError && (
-                        <Alert variant="destructive">
-                          <AlertCircle className="h-4 w-4" />
-                          <AlertDescription>{actionError}</AlertDescription>
-                        </Alert>
-                      )}
-                      <DialogFooter
-                        className="
-                          flex-col gap-2
-                          sm:flex-row
-                        "
-                      >
-                        <Button
-                          onClick={() => runAction('approve')}
-                          disabled={isMutating}
-                          type="button"
-                        >
-                          {approveMutation.isPending && (
-                            <Loader2 className="h-4 w-4 animate-spin" />
-                          )}
-                          <CheckCircle2 className="h-4 w-4" />
-                          Approve payment
-                        </Button>
-                        <Button
-                          onClick={() => runAction('resubmit')}
-                          disabled={isMutating}
-                          type="button"
-                          variant="outline"
-                        >
-                          Request resubmission
-                        </Button>
-                        <Button
-                          onClick={() => runAction('reject')}
-                          disabled={isMutating}
-                          type="button"
-                          variant="destructive"
-                        >
-                          Reject payment
-                        </Button>
-                      </DialogFooter>
-                    </form>
-                  </Form>
-                )}
               </>
             )}
           </div>

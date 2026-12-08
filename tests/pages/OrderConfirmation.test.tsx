@@ -12,17 +12,13 @@ const {
   cancelOrderMock,
   fetchMarketplaceListingMock,
   payFastSubmissions,
-  resubmitManualPaymentMock,
   startPayFastCheckoutMock,
-  uploadPaymentProofMock,
 } = vi.hoisted(() => ({
   addItemMock: vi.fn(),
   cancelOrderMock: vi.fn(),
   fetchMarketplaceListingMock: vi.fn(),
   payFastSubmissions: [] as { action: string; fields: Record<string, string> }[],
-  resubmitManualPaymentMock: vi.fn(),
   startPayFastCheckoutMock: vi.fn(),
-  uploadPaymentProofMock: vi.fn(),
 }));
 const authState = vi.hoisted(() => ({
   loading: false,
@@ -42,20 +38,8 @@ vi.mock('@/contexts/CartContext', () => ({
 vi.mock('@/hooks/use-toast', () => ({ toast: vi.fn() }));
 vi.mock('@/lib/analytics', () => ({ trackEvent: vi.fn() }));
 vi.mock('@/queries/checkout.query', () => ({
-  getPaymentInstructionsOptions: () => ({
-    queryFn: async () => ({
-      data: {
-        accountNumber: 'PK00 1234',
-        accountTitle: 'Sunday Store',
-        bankOrWalletLabel: 'Example Bank',
-      },
-    }),
-    queryKey: ['checkout', 'payment-instructions'],
-  }),
   useCancelOrderMutation: () => ({ mutateAsync: cancelOrderMock }),
-  useResubmitManualPaymentMutation: () => ({ mutateAsync: resubmitManualPaymentMock }),
   useStartPayFastCheckoutMutation: () => ({ mutateAsync: startPayFastCheckoutMock }),
-  useUploadPaymentProofMutation: () => ({ isPending: false, mutateAsync: uploadPaymentProofMock }),
 }));
 vi.mock('@/queries/marketplace.query', () => ({
   fetchMarketplaceListing: fetchMarketplaceListingMock,
@@ -207,10 +191,7 @@ describe('order confirmation manual actions', () => {
     addItemMock.mockReset();
     cancelOrderMock.mockReset();
     fetchMarketplaceListingMock.mockReset();
-    resubmitManualPaymentMock.mockReset();
-    uploadPaymentProofMock.mockReset();
     fetchMarketplaceListingMock.mockResolvedValue({ id: 'listing-id', status: 'APPROVED' });
-    uploadPaymentProofMock.mockResolvedValue({ data: { id: 'proof-file-id' } });
   });
 
   it('shows the marketplace discount and total from the created order without seller bonus details', async () => {
@@ -332,66 +313,24 @@ describe('order confirmation manual actions', () => {
     expect(screen.getByRole('button', { name: 'Cancel order' })).toBeInTheDocument();
   });
 
-  it('opens the existing resubmission flow and refreshes the order after replacement proof', async () => {
-    const requestedSubmission = {
-      ...makeOrder().manualPaymentSubmission!,
-      status: 'RESUBMISSION_REQUESTED' as const,
-    };
+  it('shows a requested manual payment status without upload or resubmission controls', async () => {
     testState.currentOrder = makeOrder({
-      canCancel: true,
       canResubmit: true,
-      manualPaymentSubmission: requestedSubmission,
-      expiresAt: '2099-01-01T00:00:00.000Z',
+      manualPaymentSubmission: {
+        ...makeOrder().manualPaymentSubmission!,
+        status: 'RESUBMISSION_REQUESTED',
+      },
     });
-    resubmitManualPaymentMock.mockImplementation(async () => {
-      testState.currentOrder = makeOrder({
-        canCancel: false,
-        canResubmit: false,
-        expiresAt: null,
-      });
-      return { data: { id: 'order-id' } };
-    });
-    const { queryClient } = renderPage();
-    const refetchQueries = vi.spyOn(queryClient, 'refetchQueries');
+    renderPage();
 
-    await screen.findByRole('heading', { name: 'Resubmission requested' });
-    expect(screen.getByText(/payment correction deadline/i)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Resubmit payment proof' }));
-    const dialog = await screen.findByRole('dialog');
     expect(
-      within(dialog).getByRole('heading', { name: 'Resubmit payment proof' }),
+      await screen.findByRole('heading', { name: 'Resubmission requested' }),
     ).toBeInTheDocument();
-    expect(await within(dialog).findByText('Sunday Store')).toBeInTheDocument();
-
-    fireEvent.change(within(dialog).getByLabelText('Bank or wallet name'), {
-      target: { value: 'Example Bank' },
-    });
-    fireEvent.change(within(dialog).getByLabelText('Sender account title/name'), {
-      target: { value: 'Jane Buyer' },
-    });
-    fireEvent.change(within(dialog).getByLabelText('Sender account number'), {
-      target: { value: '123456789' },
-    });
-    fireEvent.change(within(dialog).getByLabelText('Transaction screenshot'), {
-      target: { files: [new File(['proof'], 'proof.png', { type: 'image/png' })] },
-    });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Resubmit payment proof' }));
-
-    await waitFor(() =>
-      expect(resubmitManualPaymentMock).toHaveBeenCalledWith({
-        orderId: 'order-id',
-        payload: {
-          proofFileId: 'proof-file-id',
-          senderAccountNumber: '123456789',
-          senderAccountTitle: 'Jane Buyer',
-          senderBankName: 'Example Bank',
-        },
-      }),
-    );
-    expect(refetchQueries).toHaveBeenCalledWith({ queryKey: ['my-orders', 'detail', 'order-id'] });
-    expect(await screen.findByText('Pending review')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /resubmit payment proof/i }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/transaction screenshot/i)).not.toBeInTheDocument();
   });
-
   it('lets the buyer cancel during correction and shows the refreshed cancelled order', async () => {
     testState.currentOrder = makeOrder({
       canCancel: true,
@@ -456,27 +395,7 @@ describe('order confirmation manual actions', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('hides correction actions after the deadline while the backend capability flags remain true', async () => {
-    testState.currentOrder = makeOrder({
-      canCancel: true,
-      canResubmit: true,
-      manualPaymentSubmission: {
-        ...makeOrder().manualPaymentSubmission!,
-        status: 'RESUBMISSION_REQUESTED',
-      },
-      expiresAt: '2020-01-01T00:00:00.000Z',
-    });
-    renderPage();
-
-    await screen.findByRole('heading', { name: 'Resubmission requested' });
-
-    expect(screen.queryByRole('button', { name: 'Cancel order' })).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole('button', { name: 'Resubmit payment proof' }),
-    ).not.toBeInTheDocument();
-  });
-
-  it('keeps historical orders viewable without gateway payment actions', async () => {
+  it('keeps an order without historical manual proof payable through PayFast', async () => {
     testState.currentOrder = makeOrder({
       manualPaymentSubmission: null,
       paymentStatus: 'FAILED',
@@ -485,7 +404,7 @@ describe('order confirmation manual actions', () => {
 
     await screen.findByText('Payment failed');
 
-    expect(screen.queryByRole('button', { name: 'Retry payment' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry payment' })).toBeInTheDocument();
     expect(screen.getByText('Jane Buyer')).toBeInTheDocument();
   });
 
@@ -589,7 +508,6 @@ describe('order confirmation PayFast checkout', () => {
   let submitSpy: ReturnType<typeof vi.spyOn<HTMLFormElement, 'submit'>>;
 
   beforeEach(() => {
-    vi.stubEnv('VITE_PAYFAST_CHECKOUT_ENABLED', 'true');
     authState.loading = false;
     authState.user = { id: 'buyer-id' };
     testState.currentError = null;
@@ -620,17 +538,6 @@ describe('order confirmation PayFast checkout', () => {
   afterEach(() => {
     submitSpy.mockRestore();
     vi.useRealTimers();
-    vi.unstubAllEnvs();
-  });
-
-  it('does not offer PayFast actions while the PayFast checkout flag is off', async () => {
-    vi.stubEnv('VITE_PAYFAST_CHECKOUT_ENABLED', 'false');
-    testState.currentOrder = makePayFastOrder({ paymentStatus: 'FAILED' });
-    renderPage();
-
-    expect(await screen.findByText('Payment failed')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Retry payment' })).not.toBeInTheDocument();
-    expect(startPayFastCheckoutMock).not.toHaveBeenCalled();
   });
 
   it('starts hosted PayFast payment for an unpaid order before its deadline', async () => {
@@ -713,23 +620,6 @@ describe('order confirmation PayFast checkout', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('PayFast is currently unavailable.');
     expect(payFastSubmissions).toHaveLength(0);
   });
-
-  it('keeps manual proof orders on the resubmission path instead of PayFast', async () => {
-    testState.currentOrder = makeOrder({
-      canResubmit: true,
-      manualPaymentSubmission: {
-        ...makeOrder().manualPaymentSubmission!,
-        status: 'REJECTED',
-      },
-    });
-    renderPage();
-
-    expect(
-      await screen.findByRole('button', { name: 'Resubmit payment proof' }),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /PayFast|Retry payment/ })).not.toBeInTheDocument();
-    expect(startPayFastCheckoutMock).not.toHaveBeenCalled();
-  });
 });
 
 describe('order confirmation PayFast launch transition', () => {
@@ -740,70 +630,37 @@ describe('order confirmation PayFast launch transition', () => {
     startPayFastCheckoutMock.mockReset();
   });
 
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
+  afterEach(() => {});
 
-  it.each(['true', 'false'])(
-    'shows a pre-launch order cancelled by the transition as cancelled with no payment action (PayFast flag %s)',
-    async flag => {
-      vi.stubEnv('VITE_PAYFAST_CHECKOUT_ENABLED', flag);
-      testState.currentOrder = makeOrder({
-        canCancel: false,
-        canResubmit: false,
-        cancellationReason: 'PAYFAST_LAUNCH',
-        cancelledAt: '2026-11-19T10:00:00.000Z',
-        expiresAt: '2099-01-01T00:00:00.000Z',
-        manualPaymentSubmission: null,
-        paymentStatus: 'CANCELLED',
-        status: 'CANCELLED',
-      });
-      renderPage();
-
-      expect(await screen.findByRole('heading', { name: 'Order cancelled' })).toBeInTheDocument();
-      expect(
-        screen.getByText(
-          'This unpaid order was cancelled when PayFast checkout launched. No payment is due.',
-        ),
-      ).toBeInTheDocument();
-      expect(
-        screen.queryByRole('button', { name: /PayFast|Retry payment|Resubmit|Cancel order/ }),
-      ).not.toBeInTheDocument();
-      expect(screen.queryByText(/Pay by/)).not.toBeInTheDocument();
-      expect(screen.queryByText(/Payment window expired|Payment status/)).not.toBeInTheDocument();
-      expect(screen.queryByText('Payfast Launch')).not.toBeInTheDocument();
-      expect(startPayFastCheckoutMock).not.toHaveBeenCalled();
-    },
-  );
-
-  it('keeps requested proof resubmission on the manual path when the PayFast flag is on', async () => {
-    vi.stubEnv('VITE_PAYFAST_CHECKOUT_ENABLED', 'true');
+  it('shows a pre-launch order cancelled by the transition with no payment action', async () => {
     testState.currentOrder = makeOrder({
-      canCancel: true,
-      canResubmit: true,
+      canCancel: false,
+      canResubmit: false,
+      cancellationReason: 'PAYFAST_LAUNCH',
+      cancelledAt: '2026-11-19T10:00:00.000Z',
       expiresAt: '2099-01-01T00:00:00.000Z',
-      manualPaymentSubmission: {
-        ...makeOrder().manualPaymentSubmission!,
-        status: 'RESUBMISSION_REQUESTED',
-      },
+      manualPaymentSubmission: null,
+      paymentStatus: 'CANCELLED',
+      status: 'CANCELLED',
     });
     renderPage();
 
+    expect(await screen.findByRole('heading', { name: 'Order cancelled' })).toBeInTheDocument();
     expect(
-      await screen.findByRole('heading', { name: 'Resubmission requested' }),
+      screen.getByText(
+        'This unpaid order was cancelled when PayFast checkout launched. No payment is due.',
+      ),
     ).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /PayFast|Retry payment/ })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Resubmit payment proof' }));
-
-    const dialog = await screen.findByRole('dialog');
     expect(
-      within(dialog).getByRole('heading', { name: 'Resubmit payment proof' }),
-    ).toBeInTheDocument();
+      screen.queryByRole('button', { name: /PayFast|Retry payment|Resubmit|Cancel order/ }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/Pay by/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Payment window expired|Payment status/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Payfast Launch')).not.toBeInTheDocument();
     expect(startPayFastCheckoutMock).not.toHaveBeenCalled();
   });
 
   it('shows a manual proof under review without a new payment action when the PayFast flag is on', async () => {
-    vi.stubEnv('VITE_PAYFAST_CHECKOUT_ENABLED', 'true');
     testState.currentOrder = makeOrder();
     renderPage();
 

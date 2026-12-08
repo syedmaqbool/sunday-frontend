@@ -1,42 +1,32 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import Boost from '@/pages/Boost';
 
 const {
-  getPaymentInstructionsMock,
   listBoostableListingsMock,
   listMyBoostPurchasesMock,
   listMyBoostsMock,
-  resubmitBoostPaymentProofMock,
   startPayFastBoostCheckoutMock,
-  uploadPaymentProofMock,
 } = vi.hoisted(() => ({
-  getPaymentInstructionsMock: vi.fn(),
   listBoostableListingsMock: vi.fn(),
   listMyBoostPurchasesMock: vi.fn(),
   listMyBoostsMock: vi.fn(),
-  resubmitBoostPaymentProofMock: vi.fn(),
   startPayFastBoostCheckoutMock: vi.fn(),
-  uploadPaymentProofMock: vi.fn(),
 }));
 
 vi.mock('@/services/clientBoost.service', () => ({
   listBoostableListings: listBoostableListingsMock,
   listMyBoostPurchases: listMyBoostPurchasesMock,
   listMyBoosts: listMyBoostsMock,
-  resubmitBoostPaymentProof: resubmitBoostPaymentProofMock,
   startPayFastBoostCheckout: startPayFastBoostCheckoutMock,
 }));
 
 vi.mock('@/services/checkout.service', () => ({
   cancelOrder: vi.fn(),
   createOrder: vi.fn(),
-  getPaymentInstructions: getPaymentInstructionsMock,
   quoteCheckout: vi.fn(),
-  resubmitManualPayment: vi.fn(),
-  uploadPaymentProof: uploadPaymentProofMock,
 }));
 
 vi.mock('@/components/Navbar', () => ({ default: () => null }));
@@ -66,41 +56,6 @@ describe('seller boost status', () => {
         prevPage: null,
         total: 0,
       },
-      statusCode: 200,
-    });
-    getPaymentInstructionsMock.mockReset().mockResolvedValue({
-      data: {
-        accountIban: 'PK00 1234',
-        accountNumber: '123456789',
-        accountTitle: 'Sunday Store',
-        bankOrWalletLabel: 'Example Bank',
-      },
-      message: 'Payment instructions fetched.',
-      statusCode: 200,
-    });
-    uploadPaymentProofMock.mockReset().mockResolvedValue({
-      data: { id: 'replacement-proof-id' },
-      message: 'Proof uploaded.',
-      statusCode: 201,
-    });
-    resubmitBoostPaymentProofMock.mockReset().mockResolvedValue({
-      data: {
-        boostPurchaseId: 'purchase-resubmit',
-        paymentInstructions: {
-          accountIban: 'PK00 1234',
-          accountNumber: '123456789',
-          accountTitle: 'Sunday Store',
-          bankOrWalletLabel: 'Example Bank',
-        },
-        paymentSubmission: {
-          id: 'submission-2',
-          proofFileId: 'replacement-proof-id',
-          status: 'SUBMITTED',
-          createdAt: '2026-10-18T10:00:00.000Z',
-        },
-        status: 'PENDING_REVIEW',
-      },
-      message: 'Replacement proof submitted.',
       statusCode: 200,
     });
     listMyBoostsMock.mockReset().mockResolvedValue({
@@ -406,38 +361,10 @@ describe('seller boost status', () => {
     expect(await screen.findByText(/Please provide a clearer receipt/)).toBeInTheDocument();
     expect(await screen.findAllByText(/Reviewed/)).toHaveLength(5);
     expect(screen.getByText(/Refund completed/)).toBeInTheDocument();
-    const resubmitButton = screen.getByRole('button', { name: 'Resubmit payment proof' });
     expect(screen.getAllByText(/Rs/).length).toBeGreaterThanOrEqual(4);
-
-    fireEvent.click(resubmitButton);
-    const paymentDialog = await screen.findByRole('dialog');
     expect(
-      within(paymentDialog).getByRole('heading', { name: 'Resubmit payment proof' }),
-    ).toBeInTheDocument();
-    expect(await within(paymentDialog).findByText('Sunday Store')).toBeInTheDocument();
-    fireEvent.change(within(paymentDialog).getByLabelText('Bank or wallet name'), {
-      target: { value: 'Example Bank' },
-    });
-    fireEvent.change(within(paymentDialog).getByLabelText('Sender account title/name'), {
-      target: { value: 'Jane Doe' },
-    });
-    fireEvent.change(within(paymentDialog).getByLabelText('Sender account number'), {
-      target: { value: '123456789' },
-    });
-    fireEvent.change(within(paymentDialog).getByLabelText('Transaction screenshot'), {
-      target: { files: [new File(['proof'], 'replacement.png', { type: 'image/png' })] },
-    });
-    fireEvent.click(within(paymentDialog).getByRole('button', { name: 'Resubmit payment proof' }));
-
-    await waitFor(() => expect(uploadPaymentProofMock).toHaveBeenCalledOnce());
-    await waitFor(() =>
-      expect(resubmitBoostPaymentProofMock).toHaveBeenCalledWith('listing-1', 'purchase-resubmit', {
-        proofFileId: 'replacement-proof-id',
-        senderAccountNumber: '123456789',
-        senderAccountTitle: 'Jane Doe',
-        senderBankName: 'Example Bank',
-      }),
-    );
+      screen.queryByRole('button', { name: /resubmit payment proof/i }),
+    ).not.toBeInTheDocument();
   });
 
   it('lets sellers move through every page of purchase history', async () => {
@@ -558,7 +485,6 @@ function mockPurchases(data: unknown[]) {
 
 describe('seller PayFast boost purchases', () => {
   beforeEach(() => {
-    vi.stubEnv('VITE_PAYFAST_CHECKOUT_ENABLED', 'true');
     startPayFastBoostCheckoutMock.mockReset().mockResolvedValue({
       data: {
         accessToken: 'access-token',
@@ -603,7 +529,6 @@ describe('seller PayFast boost purchases', () => {
   });
 
   afterEach(() => {
-    vi.unstubAllEnvs();
     vi.restoreAllMocks();
     for (const form of document.querySelectorAll('body > form')) form.remove();
   });
@@ -625,7 +550,6 @@ describe('seller PayFast boost purchases', () => {
     );
     await waitFor(() => expect(submit).toHaveBeenCalledOnce());
     expect(document.querySelector('input[name="BASKET_ID"]')).toHaveValue('BOOST-purchase-pay');
-    expect(uploadPaymentProofMock).not.toHaveBeenCalled();
   });
 
   it('shows a pending boost past its 30 minute deadline as expired with no way to pay', async () => {
@@ -821,7 +745,7 @@ describe('seller PayFast boost purchases', () => {
     expect(screen.queryByText('Active')).not.toBeInTheDocument();
   });
 
-  it('keeps requested replacement proof available for an existing manual boost with the flag on', async () => {
+  it('keeps a historical manual boost readable without resubmission controls', async () => {
     mockPurchases([
       purchaseFixture({
         id: 'purchase-resubmit',
@@ -836,28 +760,8 @@ describe('seller PayFast boost purchases', () => {
     renderBoostPage();
 
     expect(await screen.findByText('Replacement proof requested')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Pay with PayFast' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Resubmit payment proof' }));
-
-    expect(await screen.findByRole('dialog')).toBeInTheDocument();
-    expect(startPayFastBoostCheckoutMock).not.toHaveBeenCalled();
-  });
-
-  it('offers no PayFast or new proof for a manual boost awaiting review with the flag on', async () => {
-    mockPurchases([
-      purchaseFixture({
-        id: 'purchase-review',
-        paymentSubmission: { reviewNote: null, reviewedAt: null, status: 'SUBMITTED' },
-        status: 'PENDING_REVIEW',
-      }),
-    ]);
-    renderBoostPage();
-
-    expect(await screen.findByText('Awaiting payment review')).toBeInTheDocument();
     expect(
-      screen.queryByRole('button', { name: /PayFast|Resubmit payment proof/ }),
+      screen.queryByRole('button', { name: /resubmit payment proof/i }),
     ).not.toBeInTheDocument();
-    expect(screen.queryByText(/Pay by/)).not.toBeInTheDocument();
-    expect(startPayFastBoostCheckoutMock).not.toHaveBeenCalled();
   });
 });

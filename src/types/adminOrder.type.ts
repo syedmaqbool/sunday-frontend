@@ -1,23 +1,24 @@
-import type { ApiRequestBody, ApiRequestQuery, ApiResponseData, ApiResponseItem } from './api.type';
+import type { ApiRequestQuery, ApiResponseData, ApiResponseItem } from './api.type';
 import type {
   GetAdminOrderResponses,
   GetAdminOrdersData,
   GetAdminOrdersResponses,
   GetAdminReservedListingsData,
   GetAdminReservedListingsResponses,
-  RejectAdminManualPaymentData,
 } from '@/types/generated-api';
 
-export type AdminOrder = ApiResponseItem<GetAdminOrdersResponses>;
-export type AdminOrderDetail = ApiResponseData<GetAdminOrderResponses>;
+type GeneratedAdminOrder = ApiResponseItem<GetAdminOrdersResponses>;
+type GeneratedAdminOrderDetail = ApiResponseData<GetAdminOrderResponses>;
+
+// Keep legacy order statuses readable until the frontend checkout migration lands.
+export type AdminOrder = Omit<GeneratedAdminOrder, 'status'> & {
+  status: GeneratedAdminOrder['status'] | 'AWAITING_PAYMENT';
+};
+export type AdminOrderDetail = Omit<GeneratedAdminOrderDetail, 'status'> & {
+  status: GeneratedAdminOrderDetail['status'] | 'AWAITING_PAYMENT';
+};
 export type AdminOrderItem = AdminOrder['items'][number];
 export type AdminManualPaymentSubmission = AdminOrderDetail['manualPaymentSubmissions'][number];
-export type AdminOrderItemStatus = AdminOrderItem['status'];
-export type AdminOrderStatus = AdminOrder['status'];
-export type AdminPaymentStatus = AdminOrder['paymentStatus'];
-export type ManualPaymentSubmissionStatus = AdminManualPaymentSubmission['status'];
-export type AdminOrderItemStatusCounts = AdminOrder['itemStatusCounts'];
-export type ManualPaymentReviewPayload = ApiRequestBody<RejectAdminManualPaymentData>;
 export type AdminOrderListParameters = ApiRequestQuery<GetAdminOrdersData>;
 export type ReservedListingParameters = Partial<ApiRequestQuery<GetAdminReservedListingsData>>;
 export type ReservedListing = ApiResponseItem<GetAdminReservedListingsResponses>;

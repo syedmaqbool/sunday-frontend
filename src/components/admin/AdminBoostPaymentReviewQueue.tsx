@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
-  Clock3,
   FileWarning,
   Loader2,
 } from 'lucide-react';
@@ -16,14 +15,10 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { Textarea } from '@/components/ui/textarea';
 import {
   getAdminBoostPaymentProofOptions,
   getAdminBoostPaymentSubmissionsOptions,
-  useApproveAdminBoostPaymentMutation,
   useCompleteAdminBoostRefundMutation,
-  useRejectAdminBoostPaymentMutation,
-  useRequestAdminBoostPaymentResubmissionMutation,
 } from '@/queries/adminBoost.query';
 
 function statusLabel(status: AdminBoostPaymentSubmission['boostPurchase']['status']) {
@@ -39,30 +34,18 @@ function ReviewSubmission({
 }) {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewFailed, setPreviewFailed] = useState(false);
-  const [reviewNote, setReviewNote] = useState('');
   const [actionError, setActionError] = useState<string | null>(null);
   const [purchaseStatus, setPurchaseStatus] = useState(submission.boostPurchase.status);
-  const [paymentSubmissionStatus, setPaymentSubmissionStatus] = useState(
-    submission.paymentSubmission.status,
-  );
+  const paymentSubmissionStatus = submission.paymentSubmission.status;
   const proofQuery = useQuery(
     getAdminBoostPaymentProofOptions(submission.paymentSubmission.proofFileId),
   );
-  const approveMutation = useApproveAdminBoostPaymentMutation();
-  const rejectMutation = useRejectAdminBoostPaymentMutation();
-  const resubmissionMutation = useRequestAdminBoostPaymentResubmissionMutation();
   const refundMutation = useCompleteAdminBoostRefundMutation();
-  const isMutating =
-    approveMutation.isPending ||
-    rejectMutation.isPending ||
-    resubmissionMutation.isPending ||
-    refundMutation.isPending;
-  const isActionable = paymentSubmissionStatus === 'SUBMITTED' && canReview;
+  const isMutating = refundMutation.isPending;
 
   useEffect(() => {
     setPurchaseStatus(submission.boostPurchase.status);
-    setPaymentSubmissionStatus(submission.paymentSubmission.status);
-  }, [submission.boostPurchase.status, submission.paymentSubmission.status]);
+  }, [submission.boostPurchase.status]);
 
   useEffect(() => {
     if (!proofQuery.data) {
@@ -73,45 +56,6 @@ function ReviewSubmission({
     setPreviewUrl(nextUrl);
     return () => URL.revokeObjectURL(nextUrl);
   }, [proofQuery.data]);
-
-  async function runReview(action: 'approve' | 'reject' | 'resubmit') {
-    if (!isActionable) return;
-    if (action !== 'approve' && reviewNote.trim().length === 0) {
-      setActionError('A reason is required for this action.');
-      return;
-    }
-    setActionError(null);
-    try {
-      if (action === 'approve') {
-        const response = await approveMutation.mutateAsync({
-          submissionId: submission.paymentSubmission.id,
-        });
-        setPurchaseStatus(response.data.purchase.status);
-        setPaymentSubmissionStatus(response.data.paymentSubmission.status);
-        if (response.data.refundRequired)
-          toast.success(
-            'Payment verified. A manual refund is required because the listing is no longer eligible.',
-          );
-        else toast.success('Boost payment approved.');
-      } else if (action === 'reject') {
-        const response = await rejectMutation.mutateAsync({
-          submissionId: submission.paymentSubmission.id,
-          payload: { reviewNote: reviewNote.trim() },
-        });
-        setPaymentSubmissionStatus(response.data.paymentSubmission.status);
-        toast.success('Boost payment rejected.');
-      } else {
-        const response = await resubmissionMutation.mutateAsync({
-          submissionId: submission.paymentSubmission.id,
-          payload: { reviewNote: reviewNote.trim() },
-        });
-        setPaymentSubmissionStatus(response.data.paymentSubmission.status);
-        toast.success('Replacement proof requested.');
-      }
-    } catch (error) {
-      setActionError(error instanceof Error ? error.message : 'The review could not be saved.');
-    }
-  }
 
   async function recordRefund() {
     if (!canReview || submission.boostPurchase.status !== 'REFUND_REQUIRED') return;
@@ -220,56 +164,6 @@ function ReviewSubmission({
         </p>
       </div>
 
-      {paymentSubmissionStatus === 'SUBMITTED' && !canReview && (
-        <Alert>
-          <Clock3 className="h-4 w-4" />
-          <AlertDescription>
-            BOOSTS_UPDATE permission is required to review payments.
-          </AlertDescription>
-        </Alert>
-      )}
-      {actionError && (
-        <Alert variant="destructive">
-          <AlertCircle className="h-4 w-4" />
-          <AlertDescription>{actionError}</AlertDescription>
-        </Alert>
-      )}
-
-      {isActionable && (
-        <div className="space-y-3">
-          <Textarea
-            onChange={event => setReviewNote(event.target.value)}
-            value={reviewNote}
-            aria-label="Reason for rejection or replacement proof"
-            disabled={isMutating}
-            placeholder="Required for reject and request replacement proof"
-            rows={3}
-          />
-          <div className="flex flex-wrap gap-2">
-            <Button onClick={() => void runReview('approve')} disabled={isMutating} type="button">
-              <CheckCircle2 className="h-4 w-4" />
-              Approve payment
-            </Button>
-            <Button
-              onClick={() => void runReview('resubmit')}
-              disabled={isMutating}
-              type="button"
-              variant="outline"
-            >
-              Request replacement proof
-            </Button>
-            <Button
-              onClick={() => void runReview('reject')}
-              disabled={isMutating}
-              type="button"
-              variant="destructive"
-            >
-              Reject payment
-            </Button>
-          </div>
-        </div>
-      )}
-
       {isRefundRequired && (
         <Button
           onClick={() => void recordRefund()}
@@ -279,6 +173,12 @@ function ReviewSubmission({
           {refundMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
           Record refund completed
         </Button>
+      )}
+      {actionError && (
+        <Alert variant="destructive">
+          <AlertCircle className="h-4 w-4" />
+          <AlertDescription>{actionError}</AlertDescription>
+        </Alert>
       )}
       {isRefunded && (
         <Alert>

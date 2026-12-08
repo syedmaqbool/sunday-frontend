@@ -1,4 +1,3 @@
-import type { ManualPaymentSubmissionValues } from '@/components/ManualPaymentDialog';
 import type {
   BoostableListingItem,
   BoostPurchaseDisplayStatus,
@@ -19,10 +18,8 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { toast } from 'sonner';
 import BoostDialog from '@/components/BoostDialog';
 import Footer from '@/components/Footer';
-import { ManualPaymentDialog } from '@/components/ManualPaymentDialog';
 import Navbar from '@/components/Navbar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -34,12 +31,10 @@ import {
   getBoostPurchaseDisplayStatus,
   isBoostPaidAndWithinActiveWindow,
 } from '@/lib/boostStatus';
-import { isPayFastCheckoutEnabled } from '@/lib/payfast';
 import {
   getBoostableListingsOptions,
   getMyBoostPurchasesOptions,
   getMyBoostsOptions,
-  useResubmitBoostPaymentProofMutation,
 } from '@/queries/clientBoost.query';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -93,8 +88,6 @@ function Boost() {
   const [searchParams] = useSearchParams();
   const returnedPurchaseId = searchParams.get('boostPurchaseId');
   const [purchasePage, setPurchasePage] = useState(1);
-  const [resubmissionPurchaseId, setResubmissionPurchaseId] = useState<string | null>(null);
-  const payFastEnabled = isPayFastCheckoutEnabled();
   const { starting: payFastStarting, startHandoff } = useBoostPayFastHandoff(
     'PayFast checkout could not be started. Try again before the payment deadline.',
   );
@@ -117,26 +110,6 @@ function Boost() {
   const purchases = purchasesResponse?.data ?? [];
   const purchasePagination = purchasesResponse?.pagination;
   const listings: BoostableListingItem[] = listingsResponse?.data ?? [];
-  const resubmitPayment = useResubmitBoostPaymentProofMutation();
-  const resubmissionPurchase =
-    purchases.find(purchase => purchase.id === resubmissionPurchaseId) ?? null;
-
-  const submitReplacementProof = async (payment: ManualPaymentSubmissionValues) => {
-    const listingId = resubmissionPurchase?.boosts[0]?.listingId;
-    if (!resubmissionPurchase || !listingId) return;
-
-    const response = await resubmitPayment.mutateAsync({
-      listingId,
-      purchaseId: resubmissionPurchase.id,
-      ...payment,
-    });
-    toast.success(
-      response.data.status === 'PENDING_REVIEW'
-        ? 'Replacement proof submitted. Your payment is awaiting review.'
-        : `Payment status: ${response.data.status.replaceAll('_', ' ').toLowerCase()}.`,
-    );
-    setResubmissionPurchaseId(null);
-  };
 
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -250,12 +223,7 @@ function Boost() {
                 const statusLabel = purchaseStatusLabel[status];
                 const campaignBoost = purchase.boosts.find(boost => boost.packageId === null);
                 const payFastDeadline = source.paymentDeadline;
-                const canPayWithPayFast =
-                  payFastEnabled && canStartBoostPayFastPayment(source, now);
-                const canResubmit =
-                  purchase.status === 'RESUBMISSION_REQUESTED' &&
-                  purchase.paymentSubmission?.status === 'RESUBMISSION_REQUESTED' &&
-                  Boolean(listingId);
+                const canPayWithPayFast = canStartBoostPayFastPayment(source, now);
 
                 return (
                   <Card key={purchase.id}>
@@ -346,15 +314,6 @@ function Boost() {
                         <p className="text-sm text-muted-foreground">
                           Refund completed {new Date(purchase.refundCompletedAt).toLocaleString()}
                         </p>
-                      )}
-                      {canResubmit && (
-                        <Button
-                          onClick={() => setResubmissionPurchaseId(purchase.id)}
-                          size="sm"
-                          type="button"
-                        >
-                          Resubmit payment proof
-                        </Button>
                       )}
                     </CardContent>
                   </Card>
@@ -477,13 +436,6 @@ function Boost() {
           </section>
         )}
       </main>
-      <ManualPaymentDialog
-        onOpenChange={open => !open && setResubmissionPurchaseId(null)}
-        onSubmit={submitReplacementProof}
-        mode="resubmit"
-        open={Boolean(resubmissionPurchase)}
-        submitting={resubmitPayment.isPending}
-      />
       <Footer />
     </div>
   );

@@ -164,7 +164,6 @@ function makeOrder(status: 'APPROVED' | 'SUBMITTED', title: string): AdminOrder 
     paymentStatus: 'PENDING',
     platformFeeAmount: 0,
     refundStatus: null,
-    restorableListingIds: [],
     sellerIncentives: [],
     shippingAddress: '1 Example Street',
     shippingCity: 'Lahore',

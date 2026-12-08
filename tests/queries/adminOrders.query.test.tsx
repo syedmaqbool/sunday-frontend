@@ -5,39 +5,21 @@ import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import {
   adminOrdersQueryKey,
   getAdminOrdersOptions,
-  useApproveAdminManualPaymentMutation,
   useCancelAdminOrderMutation,
 } from '@/queries/adminOrders.query';
 
-const { approveAdminManualPaymentMock, cancelAdminOrderMock, listAdminOrdersMock } = vi.hoisted(
-  () => ({
-    approveAdminManualPaymentMock: vi.fn(),
-    cancelAdminOrderMock: vi.fn(),
-    listAdminOrdersMock: vi.fn(),
-  }),
-);
+const { cancelAdminOrderMock, listAdminOrdersMock } = vi.hoisted(() => ({
+  cancelAdminOrderMock: vi.fn(),
+  listAdminOrdersMock: vi.fn(),
+}));
 
 vi.mock('@/services/adminOrders.service', () => ({
-  approveAdminManualPayment: approveAdminManualPaymentMock,
   cancelAdminOrder: cancelAdminOrderMock,
   getAdminOrder: vi.fn(),
   getPaymentProofFile: vi.fn(),
   listAdminOrders: listAdminOrdersMock,
   listReservedListings: vi.fn(),
-  rejectAdminManualPayment: vi.fn(),
-  requestAdminManualPaymentResubmission: vi.fn(),
 }));
-
-function MutationHarness({
-  onReady,
-}: {
-  onReady: (mutation: ReturnType<typeof useApproveAdminManualPaymentMutation>) => void;
-}) {
-  const mutation = useApproveAdminManualPaymentMutation();
-
-  useEffect(() => onReady(mutation), [mutation, onReady]);
-  return null;
-}
 
 function CancelMutationHarness({
   onReady,
@@ -52,40 +34,9 @@ function CancelMutationHarness({
 
 describe('admin order query mutations', () => {
   beforeEach(() => {
-    approveAdminManualPaymentMock.mockReset().mockResolvedValue({
-      data: {
-        id: 'submission-id',
-        status: 'APPROVED',
-      },
-    });
     cancelAdminOrderMock
       .mockReset()
       .mockResolvedValue({ message: 'Order cancelled', statusCode: 200 });
-  });
-
-  it('invalidates the owning admin order list and detail keys after approval', async () => {
-    const queryClient = new QueryClient();
-    const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries');
-    let mutation: ReturnType<typeof useApproveAdminManualPaymentMutation> | undefined;
-
-    render(
-      <QueryClientProvider client={queryClient}>
-        <MutationHarness
-          onReady={value => {
-            mutation = value;
-          }}
-        />
-      </QueryClientProvider>,
-    );
-
-    await waitFor(() => expect(mutation).toBeDefined());
-    await mutation!.mutateAsync('order-id');
-
-    expect(approveAdminManualPaymentMock).toHaveBeenCalledWith('order-id', expect.anything());
-    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: adminOrdersQueryKey.all() });
-    expect(invalidateQueries).toHaveBeenCalledWith({
-      queryKey: adminOrdersQueryKey.detail('order-id'),
-    });
   });
 
   it('calls the admin cancel service and invalidates the owning order list and detail keys', async () => {

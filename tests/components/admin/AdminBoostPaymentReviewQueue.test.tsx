@@ -139,6 +139,9 @@ describe('admin boost payment review queue', () => {
     );
     expect(screen.getByText(/listing is no longer eligible/i)).toBeInTheDocument();
     expect(screen.getByText('REFUND REQUIRED')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /approve|reject|replacement proof/i }),
+    ).not.toBeInTheDocument();
   });
 
   it('records the manual refund and shows the server-confirmed refunded outcome', async () => {
@@ -152,65 +155,14 @@ describe('admin boost payment review queue', () => {
     expect(screen.getByText('Refund completed')).toBeInTheDocument();
   });
 
-  it('sends approval to the server and shows the server-confirmed refund requirement', async () => {
-    renderQueue();
-    await screen.findByText('Vintage jacket');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Approve payment' }));
-
-    await waitFor(() =>
-      expect(state.approve).toHaveBeenCalledWith({ submissionId: 'submission-id' }),
-    );
-    expect(await screen.findByText('REFUND REQUIRED')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Approve payment' })).not.toBeInTheDocument();
-  });
-
-  it('requires a reason and sends rejection to the server', async () => {
-    renderQueue();
-    await screen.findByText('Vintage jacket');
-    fireEvent.click(screen.getByRole('button', { name: 'Reject payment' }));
-    expect(await screen.findByText('A reason is required for this action.')).toBeInTheDocument();
-
-    fireEvent.change(
-      screen.getByRole('textbox', { name: 'Reason for rejection or replacement proof' }),
-      { target: { value: 'Transfer amount is incorrect.' } },
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Reject payment' }));
-
-    await waitFor(() =>
-      expect(state.reject).toHaveBeenCalledWith({
-        submissionId: 'submission-id',
-        payload: { reviewNote: 'Transfer amount is incorrect.' },
-      }),
-    );
-    expect(screen.queryByRole('button', { name: 'Reject payment' })).not.toBeInTheDocument();
-  });
-
-  it('requires a reason and requests replacement proof from the server', async () => {
-    renderQueue();
-    await screen.findByText('Vintage jacket');
-    fireEvent.change(
-      screen.getByRole('textbox', { name: 'Reason for rejection or replacement proof' }),
-      { target: { value: 'Please include the transfer reference.' } },
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Request replacement proof' }));
-
-    await waitFor(() =>
-      expect(state.requestResubmission).toHaveBeenCalledWith({
-        submissionId: 'submission-id',
-        payload: { reviewNote: 'Please include the transfer reference.' },
-      }),
-    );
-    expect(
-      screen.queryByRole('button', { name: 'Request replacement proof' }),
-    ).not.toBeInTheDocument();
-  });
-
   it('does not expose payment decisions without BOOSTS_UPDATE permission', async () => {
     state.canReview = false;
     renderQueue();
 
-    expect(await screen.findByText(/BOOSTS_UPDATE permission is required/i)).toBeInTheDocument();
+    expect(await screen.findByText('Vintage jacket')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /approve|reject|replacement proof/i }),
+    ).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Approve payment' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Record refund completed' })).toBeDisabled();
   });

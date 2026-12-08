@@ -15,7 +15,6 @@ import {
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import Footer from '@/components/Footer';
-import { ManualPaymentDialog } from '@/components/ManualPaymentDialog';
 import {
   getManualVerificationCopy,
   getManualVerificationState,
@@ -41,16 +40,11 @@ import { toast } from '@/hooks/use-toast';
 import { trackEvent } from '@/lib/analytics';
 import {
   canStartPayFastPayment,
-  isPayFastCheckoutEnabled,
   PAYFAST_LAUNCH_CANCELLATION_REASON,
   startPayFastHandoff,
 } from '@/lib/payfast';
 import { formatEnumLabel } from '@/lib/utilities';
-import {
-  useCancelOrderMutation,
-  useResubmitManualPaymentMutation,
-  useStartPayFastCheckoutMutation,
-} from '@/queries/checkout.query';
+import { useCancelOrderMutation, useStartPayFastCheckoutMutation } from '@/queries/checkout.query';
 import { fetchMarketplaceListing } from '@/queries/marketplace.query';
 import { getMyOrderOptions, myOrdersQueryKey } from '@/queries/myOrders.query';
 
@@ -64,13 +58,6 @@ function getErrorMessage(error: unknown, fallback: string) {
   )
     return error.message;
   return fallback;
-}
-
-function hasCorrectionDeadlinePassed(order: Order, currentTime: number) {
-  const correctionDeadline =
-    order.manualPaymentSubmission?.status === 'RESUBMISSION_REQUESTED' ? order.expiresAt : null;
-
-  return correctionDeadline !== null && Date.parse(correctionDeadline) <= currentTime;
 }
 
 function getConfirmationCopy(
@@ -152,16 +139,12 @@ function OrderConfirmation() {
   const queryClient = useQueryClient();
   const { addItem } = useCart();
   const { mutateAsync: cancelOrder } = useCancelOrderMutation();
-  const { mutateAsync: resubmitManualPayment } = useResubmitManualPaymentMutation();
   const { mutateAsync: startPayFastCheckout } = useStartPayFastCheckoutMutation();
   const [payFastError, setPayFastError] = useState<string | null>(null);
   const [startingPayFast, setStartingPayFast] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
-  const [resubmitError, setResubmitError] = useState<string | null>(null);
-  const [resubmitOpen, setResubmitOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelling, setCancelling] = useState(false);
-  const [resubmitting, setResubmitting] = useState(false);
   const [currentTime, setCurrentTime] = useState(() => Date.now());
   const orderQueryEnabled = Boolean(id) && Boolean(user) && !authLoading;
 
@@ -207,7 +190,6 @@ function OrderConfirmation() {
       },
     );
   };
-  const correctionDeadlinePassed = order ? hasCorrectionDeadlinePassed(order, currentTime) : false;
 
   useEffect(() => {
     // Re-render when the order deadline passes so Pay, Retry and correction actions hide on time.
@@ -238,49 +220,8 @@ function OrderConfirmation() {
       navigate('/profile', { replace: true });
   }, [error, isLoading, navigate, order, orderQueryEnabled]);
 
-  const handleResubmit = async (values: {
-    proofFileId: string;
-    senderAccountNumber: string;
-    senderAccountTitle: string;
-    senderBankName: string;
-  }) => {
-    if (!order || resubmitting) return;
-    if (hasCorrectionDeadlinePassed(order, Date.now())) {
-      setCurrentTime(Date.now());
-      setResubmitOpen(false);
-      return;
-    }
-    setResubmitting(true);
-    setResubmitError(null);
-    try {
-      await resubmitManualPayment({ orderId: order.id, payload: values });
-      await queryClient.refetchQueries({ queryKey: myOrdersQueryKey.detail(order.id) });
-      setResubmitOpen(false);
-      toast({ title: 'Payment proof resubmitted' });
-    } catch (submissionError) {
-      if (submissionError instanceof HTTPError && submissionError.response.status === 409) {
-        await queryClient.refetchQueries({ queryKey: myOrdersQueryKey.detail(order.id) });
-        setResubmitError(
-          'This order changed while you were viewing it. We refreshed the latest order state.',
-        );
-      } else {
-        setResubmitError(
-          getErrorMessage(submissionError, 'Payment proof could not be resubmitted.'),
-        );
-      }
-      throw submissionError;
-    } finally {
-      setResubmitting(false);
-    }
-  };
-
   const handleCancel = async () => {
     if (!order || cancelling) return;
-    if (hasCorrectionDeadlinePassed(order, Date.now())) {
-      setCurrentTime(Date.now());
-      setCancelOpen(false);
-      return;
-    }
     setCancelling(true);
     setCancelError(null);
     try {
@@ -387,7 +328,7 @@ function OrderConfirmation() {
   const isPending = order.status === 'AWAITING_PAYMENT' && order.paymentStatus === 'PENDING';
   const verificationState = getManualVerificationState(order);
   const hasManualPayment = Boolean(order.manualPaymentSubmission);
-  const isPayFastPayable = isPayFastCheckoutEnabled() && canStartPayFastPayment(order, currentTime);
+  const isPayFastPayable = canStartPayFastPayment(order, currentTime);
   const visiblePaymentStatus = isCancelled && !isPaid ? null : order.paymentStatus;
   const { description, heading } = getConfirmationCopy(order, isPayFastPayable);
 
@@ -530,22 +471,7 @@ function OrderConfirmation() {
                   lg:col-span-5
                 "
               >
-                {order.canResubmit &&
-                  !correctionDeadlinePassed &&
-                  (verificationState === 'REJECTED' ||
-                    verificationState === 'RESUBMISSION_REQUESTED') && (
-                    <Button
-                      onClick={() => {
-                        setResubmitError(null);
-                        setResubmitOpen(true);
-                      }}
-                      type="button"
-                      className="w-full"
-                    >
-                      Resubmit payment proof
-                    </Button>
-                  )}
-                {order.canCancel && !correctionDeadlinePassed && !isCancelled && !isPaid && (
+                {order.canCancel && !isCancelled && !isPaid && (
                   <AlertDialog onOpenChange={setCancelOpen} open={cancelOpen}>
                     <AlertDialogTrigger asChild>
                       <Button type="button" variant="outline" className="w-full">
@@ -758,17 +684,6 @@ function OrderConfirmation() {
         </div>
       </main>
       <Footer />
-      {hasManualPayment &&
-        (verificationState === 'REJECTED' || verificationState === 'RESUBMISSION_REQUESTED') && (
-          <ManualPaymentDialog
-            onOpenChange={setResubmitOpen}
-            onSubmit={handleResubmit}
-            error={resubmitError}
-            mode="resubmit"
-            open={resubmitOpen}
-            submitting={resubmitting}
-          />
-        )}
     </div>
   );
 }

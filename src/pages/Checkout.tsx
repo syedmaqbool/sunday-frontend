@@ -7,7 +7,6 @@ import { Controller, useForm, useWatch } from 'react-hook-form';
 import { Link, useNavigate } from 'react-router-dom';
 import { z } from 'zod';
 import Footer from '@/components/Footer';
-import { ManualPaymentDialog } from '@/components/ManualPaymentDialog';
 import { CheckoutDispatchNotice } from '@/components/MarketplaceNotices';
 import Navbar from '@/components/Navbar';
 import { Button } from '@/components/ui/button';
@@ -19,7 +18,7 @@ import { useCart } from '@/contexts/CartContext';
 import { toast } from '@/hooks/use-toast';
 import { trackEvent } from '@/lib/analytics';
 import { getErrorToastOptions } from '@/lib/errorToast';
-import { isPayFastCheckoutEnabled, startPayFastHandoff } from '@/lib/payfast';
+import { startPayFastHandoff } from '@/lib/payfast';
 import {
   useCheckoutQuoteMutation,
   useCreateCheckoutMutation,
@@ -92,8 +91,6 @@ function Checkout() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [placing, setPlacing] = useState(false);
-  const [manualPaymentError, setManualPaymentError] = useState<string | null>(null);
-  const [manualPaymentOpen, setManualPaymentOpen] = useState(false);
   const [checkoutQuote, setCheckoutQuote] = useState<CheckoutQuote | null>(null);
   const [quoteForKey, setQuoteForKey] = useState<string | null>(null);
   const [quoteError, setQuoteError] = useState<string | null>(null);
@@ -139,11 +136,6 @@ function Checkout() {
   const hasAcceptedOfferReservation = items.some(
     ({ listing }) => listing.reservedForCurrentUser && listing.reservedOfferId,
   );
-  const acceptedOfferReviewItem = items.find(
-    ({ listing }) =>
-      listing.reservedForCurrentUser && listing.reservedOfferId && listing.reservedUntil === null,
-  );
-  const hasAcceptedOfferAwaitingReview = !!acceptedOfferReviewItem;
   const hasExpiredAcceptedOffer = items.some(({ listing }) => {
     if (!listing.reservedForCurrentUser || !listing.reservedOfferId) return false;
 
@@ -278,8 +270,6 @@ function Checkout() {
     setCheckoutQuote(updatedQuote);
     setQuoteForKey(updatedQuoteRequestKey);
     setQuoteReviewStatus('required');
-    setManualPaymentOpen(false);
-    setManualPaymentError(null);
     toast({
       description:
         'The order was not created. Review the updated price and coupons before trying again.',
@@ -323,7 +313,6 @@ function Checkout() {
     if (
       hasMixedAcceptedOfferCart ||
       hasExpiredAcceptedOffer ||
-      hasAcceptedOfferAwaitingReview ||
       !currentQuote ||
       quoteLoading ||
       quoteReviewStatus === 'required'
@@ -336,69 +325,7 @@ function Checkout() {
       return;
     }
 
-    if (isPayFastCheckoutEnabled()) {
-      await placePayFastOrder(shipping);
-      return;
-    }
-
-    setManualPaymentError(null);
-    setManualPaymentOpen(true);
-  };
-
-  const handleManualPaymentSubmit = async ({
-    proofFileId,
-    senderAccountNumber,
-    senderAccountTitle,
-    senderBankName,
-  }: {
-    proofFileId: string;
-    senderAccountNumber: string;
-    senderAccountTitle: string;
-    senderBankName: string;
-  }) => {
-    if (
-      hasMixedAcceptedOfferCart ||
-      hasExpiredAcceptedOffer ||
-      hasAcceptedOfferAwaitingReview ||
-      !currentQuote ||
-      quoteLoading ||
-      quoteReviewStatus === 'required'
-    ) {
-      setManualPaymentOpen(false);
-      return;
-    }
-
-    if (placing) return;
-    const shipping = shippingSchema.parse(shippingForm.getValues());
-
-    setPlacing(true);
-    setManualPaymentError(null);
-
-    try {
-      const response = await createCheckout({
-        proofFileId,
-        senderAccountNumber,
-        senderAccountTitle,
-        senderBankName,
-        ...buildCheckoutPayload(shipping, listingIds, currentQuote),
-      });
-      const result = response.data;
-      if (!result?.manualPaymentSubmission || !result.order)
-        throw new Error('Checkout did not return the manual payment submission.');
-
-      clearCart();
-      setManualPaymentOpen(false);
-      navigate(`/order-confirmation/${result.order.id}`, { replace: true });
-    } catch (error: unknown) {
-      if (applyChangedCheckoutQuote(error)) return;
-
-      const message = error instanceof Error ? error.message : 'Unknown error';
-      setManualPaymentError(message);
-      toast(getErrorToastOptions(error, 'Order failed'));
-      throw error;
-    } finally {
-      setPlacing(false);
-    }
+    await placePayFastOrder(shipping);
   };
 
   if (!isHydrated) {
@@ -815,13 +742,6 @@ function Checkout() {
                   cart to continue.
                 </p>
               )}
-              {hasAcceptedOfferAwaitingReview && acceptedOfferReviewItem && (
-                <p role="alert" className="mb-3 text-sm text-foreground">
-                  Payment proof is awaiting admin review for{' '}
-                  <strong>{acceptedOfferReviewItem.listing.title}</strong>. You cannot start another
-                  checkout for this item while the review is pending.
-                </p>
-              )}
               <Button
                 onClick={shippingForm.handleSubmit(handlePlaceOrder, () => {
                   toast({
@@ -836,8 +756,7 @@ function Checkout() {
                   !currentQuote ||
                   quoteReviewStatus === 'required' ||
                   hasMixedAcceptedOfferCart ||
-                  hasExpiredAcceptedOffer ||
-                  hasAcceptedOfferAwaitingReview
+                  hasExpiredAcceptedOffer
                 }
                 size="lg"
                 className="w-full"
@@ -850,13 +769,6 @@ function Checkout() {
         </div>
       </main>
       <Footer />
-      <ManualPaymentDialog
-        onOpenChange={setManualPaymentOpen}
-        onSubmit={handleManualPaymentSubmit}
-        error={manualPaymentError}
-        open={manualPaymentOpen}
-        submitting={placing}
-      />
     </div>
   );
 }

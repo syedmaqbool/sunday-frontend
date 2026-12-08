@@ -43,36 +43,6 @@ const {
   removeItemMock: vi.fn(),
 }));
 vi.mock('@/components/Footer', () => ({ default: () => <footer /> }));
-vi.mock('@/components/ManualPaymentDialog', () => ({
-  ManualPaymentDialog: ({
-    onSubmit,
-    open,
-  }: {
-    onSubmit: (data: {
-      proofFileId: string;
-      senderAccountNumber: string;
-      senderAccountTitle: string;
-      senderBankName: string;
-    }) => Promise<void>;
-    open: boolean;
-  }) =>
-    open ? (
-      <div role="dialog">
-        <button
-          onClick={() => {
-            void onSubmit({
-              proofFileId: 'proof-file-id',
-              senderAccountNumber: '1234567890',
-              senderAccountTitle: 'Jane Doe',
-              senderBankName: 'Example Bank',
-            });
-          }}
-        >
-          Submit payment proof
-        </button>
-      </div>
-    ) : null,
-}));
 vi.mock('@/components/Navbar', () => ({ default: () => <nav /> }));
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'buyer-id' } }) }));
 vi.mock('@/contexts/CartContext', () => ({
@@ -196,7 +166,6 @@ async function submitCheckout() {
   await waitFor(() => expect(screen.getByRole('button', { name: 'Place Order' })).toBeEnabled());
   fillShippingInformation();
   fireEvent.click(screen.getByRole('button', { name: 'Place Order' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Submit payment proof' }));
   await waitFor(() => expect(createCheckoutMock).toHaveBeenCalled());
 }
 
@@ -495,7 +464,6 @@ describe('checkout', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     await screen.findByText('MARKET10');
     fillShippingInformation();
-    fireEvent.click(screen.getByRole('button', { name: 'Place Order' }));
     const updatedQuote = {
       ...buildCheckoutQuote(['listing-id']),
       quoteRevision: 'updated-revision',
@@ -513,7 +481,7 @@ describe('checkout', () => {
         response: { status: 409 },
       }),
     );
-    fireEvent.click(await screen.findByRole('button', { name: 'Submit payment proof' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Place Order' }));
 
     await waitFor(() => expect(createCheckoutMock).toHaveBeenCalledTimes(1));
     expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -528,7 +496,6 @@ describe('checkout', () => {
     fireEvent.click(screen.getByRole('button', { name: 'I reviewed the updated quote' }));
     expect(screen.getByRole('button', { name: 'Place Order' })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: 'Place Order' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Submit payment proof' }));
     await waitFor(() => expect(createCheckoutMock).toHaveBeenCalledTimes(2));
     expect(createCheckoutMock.mock.calls[1][0]).toEqual(
       expect.objectContaining({ quoteRevision: 'updated-revision' }),
@@ -561,7 +528,7 @@ describe('checkout', () => {
     expect(screen.getByRole('button', { name: 'Place Order' })).toBeDisabled();
   });
 
-  it('blocks another checkout while accepted-offer payment proof is awaiting review', async () => {
+  it('allows checkout for an accepted offer without a review wait state', async () => {
     cartState.items = [
       {
         listing: {
@@ -580,18 +547,18 @@ describe('checkout', () => {
     renderCheckout();
     await waitForCheckoutQuote();
 
-    expect(screen.getByRole('alert')).toHaveTextContent(/payment proof is awaiting admin review/i);
-    expect(screen.getByRole('alert')).toHaveTextContent(/cannot start another checkout/i);
-    expect(screen.getByRole('alert')).not.toHaveTextContent(/deadline.*passed/i);
-    expect(screen.getByRole('button', { name: 'Place Order' })).toBeDisabled();
-    expect(createCheckoutMock).not.toHaveBeenCalled();
+    expect(screen.queryByText(/payment proof is awaiting admin review/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Place Order' })).toBeEnabled();
+    await submitCheckout();
+    expect(createCheckoutMock).toHaveBeenCalledWith(
+      expect.objectContaining({ listingIds: ['accepted-listing-id'] }),
+    );
   });
 
   describe('PayFast checkout', () => {
     let submitSpy: ReturnType<typeof vi.spyOn<HTMLFormElement, 'submit'>>;
 
     beforeEach(() => {
-      vi.stubEnv('VITE_PAYFAST_CHECKOUT_ENABLED', 'true');
       startPayFastCheckoutMock.mockReset().mockResolvedValue({
         data: {
           accessToken: 'access-token',
@@ -619,7 +586,6 @@ describe('checkout', () => {
 
     afterEach(() => {
       submitSpy.mockRestore();
-      vi.unstubAllEnvs();
     });
 
     it('creates the order without payment proof and hands the buyer to hosted PayFast', async () => {

@@ -22,7 +22,6 @@ import type {
   GetMyBoostPurchasesResponses,
   GetMyBoostsData,
   GetMyBoostsResponses,
-  ResubmitBoostPaymentProofData,
   RetryPayFastBoostCheckoutResponses,
 } from '@/types/generated-api';
 
@@ -39,11 +38,6 @@ export type ActiveBoostParameters = Partial<ApiRequestQuery<GetActiveListingBoos
 export type MyBoostParameters = Partial<ApiRequestQuery<GetMyBoostsData>>;
 export type MyBoostPurchasesParameters = Partial<ApiRequestQuery<GetMyBoostPurchasesData>>;
 export type BoostCampaignQuoteParameters = ApiRequestQuery<GetListingBoostCampaignQuoteData>;
-export type ResubmitBoostPaymentProofPayload = ApiRequestBody<ResubmitBoostPaymentProofData>;
-export type ResubmitBoostPaymentProofVariables = {
-  listingId: string;
-  purchaseId: string;
-} & ResubmitBoostPaymentProofPayload;
 export type BoostableListingsParameters = Partial<ApiRequestQuery<GetMyBoostableListingsData>>;
 export type BoostWithPackagePayload = ApiRequestBody<CreateListingPackageBoostsData>;
 export type BoostWithCampaignPayload = ApiRequestBody<CreateListingBoostCampaignData>;

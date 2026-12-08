@@ -5,7 +5,6 @@ import type {
   BoostWithCampaignPayload,
   BoostWithPackagePayload,
   MyBoostPurchasesParameters,
-  ResubmitBoostPaymentProofVariables,
 } from '@/types/boost.type';
 import type { GetMyBoostableListingsData } from '@/types/generated-api';
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -18,7 +17,6 @@ import {
   listBoostPackages,
   listMyBoostPurchases,
   listMyBoosts,
-  resubmitBoostPaymentProof,
   startPayFastBoostCheckout,
 } from '@/services/clientBoost.service';
 
@@ -113,17 +111,5 @@ export function useBoostWithCampaignMutation() {
 export function useStartPayFastBoostCheckoutMutation() {
   return useMutation({
     mutationFn: (variables: BoostPayFastCheckoutVariables) => startPayFastBoostCheckout(variables),
-  });
-}
-
-export function useResubmitBoostPaymentProofMutation() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({ listingId, purchaseId, ...payload }: ResubmitBoostPaymentProofVariables) =>
-      resubmitBoostPaymentProof(listingId, purchaseId, payload),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: clientBoostQueryKey.all() });
-      void queryClient.invalidateQueries({ queryKey: boostsQueryKey.all() });
-    },
   });
 }

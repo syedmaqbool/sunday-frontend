@@ -2,12 +2,7 @@ import type { PayFastCheckout } from '@/types/checkout.type';
 import type { Order } from '@/types/order.type';
 import type { PayFastPayableOrder } from '@/types/payfast.type';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
-import {
-  canStartPayFastPayment,
-  isPayFastCheckoutEnabled,
-  startPayFastHandoff,
-  submitPayFastCheckout,
-} from '@/lib/payfast';
+import { canStartPayFastPayment, startPayFastHandoff, submitPayFastCheckout } from '@/lib/payfast';
 
 const FUTURE = '2099-01-01T00:00:00.000Z';
 const PAST = '2000-01-01T00:00:00.000Z';
@@ -21,22 +16,6 @@ function orderState(overrides: Partial<PayFastPayableOrder> = {}): PayFastPayabl
     ...overrides,
   };
 }
-
-describe('isPayFastCheckoutEnabled', () => {
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
-
-  it('is off unless the PayFast checkout flag is set to true', () => {
-    expect(isPayFastCheckoutEnabled()).toBe(false);
-
-    vi.stubEnv('VITE_PAYFAST_CHECKOUT_ENABLED', 'false');
-    expect(isPayFastCheckoutEnabled()).toBe(false);
-
-    vi.stubEnv('VITE_PAYFAST_CHECKOUT_ENABLED', 'true');
-    expect(isPayFastCheckoutEnabled()).toBe(true);
-  });
-});
 
 describe('canStartPayFastPayment', () => {
   const now = Date.parse('2026-11-19T12:00:00.000Z');

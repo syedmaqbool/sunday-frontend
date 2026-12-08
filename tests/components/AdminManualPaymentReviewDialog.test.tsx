@@ -1,6 +1,6 @@
 import type { AdminOrderDetail } from '@/types/adminOrder.type';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import {
   AdminManualPaymentReviewDialog,
@@ -74,7 +74,6 @@ function makeOrder(overrides: Partial<AdminOrderDetail> = {}): AdminOrderDetail 
     paymentStatus: 'PENDING',
     platformFeeAmount: 0,
     refundStatus: null,
-    restorableListingIds: [],
     sellerIncentives: [],
     shippingAddress: '1 Example Street',
     shippingCity: 'Lahore',
@@ -126,7 +125,7 @@ describe('admin manual payment review dialog', () => {
     });
   });
 
-  it('loads fresh order detail, shows authorized sender data, and previews protected proof', async () => {
+  it('shows historical submission details and proof without manual review actions', async () => {
     renderDialog();
 
     expect(await screen.findByText('123456789012')).toBeInTheDocument();
@@ -137,6 +136,9 @@ describe('admin manual payment review dialog', () => {
       ),
     );
     expect(screen.getByText('Prior review information')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /approve|reject|resubmission/i }),
+    ).not.toBeInTheDocument();
   });
 
   it('shows the exact submission selected by the notification destination', async () => {
@@ -163,73 +165,9 @@ describe('admin manual payment review dialog', () => {
     expect(await screen.findByText('••••••••9012')).toBeInTheDocument();
     expect(screen.queryByText('123456789012')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Approve payment' })).not.toBeInTheDocument();
-    expect(screen.getByText(/ORDERS_UPDATE permission is required/i)).toBeInTheDocument();
-  });
-
-  it('validates rejection reasons and submits a valid reject action', async () => {
-    renderDialog();
-
-    await screen.findByText('123456789012');
-    fireEvent.click(screen.getByRole('button', { name: 'Reject payment' }));
-    expect(await screen.findByText('A reason is required for this action.')).toBeInTheDocument();
-    expect(state.reject).not.toHaveBeenCalled();
-
-    fireEvent.change(screen.getByRole('textbox'), {
-      target: { value: 'The sender name does not match.' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Reject payment' }));
-
-    await waitFor(() =>
-      expect(state.reject).toHaveBeenCalledWith({
-        orderId: 'order-id',
-        payload: { reviewNote: 'The sender name does not match.' },
-      }),
-    );
-  });
-
-  it('submits approval without a note', async () => {
-    renderDialog();
-
-    await screen.findByText('123456789012');
-    fireEvent.click(screen.getByRole('button', { name: 'Approve payment' }));
-
-    await waitFor(() => expect(state.approve).toHaveBeenCalledWith('order-id'));
-  });
-
-  it('validates and submits a resubmission request', async () => {
-    renderDialog();
-
-    await screen.findByText('123456789012');
-    fireEvent.click(screen.getByRole('button', { name: 'Request resubmission' }));
-    expect(await screen.findByText('A reason is required for this action.')).toBeInTheDocument();
-
-    fireEvent.change(screen.getByRole('textbox'), {
-      target: { value: 'Please submit a clearer proof.' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Request resubmission' }));
-
-    await waitFor(() =>
-      expect(state.requestResubmission).toHaveBeenCalledWith({
-        orderId: 'order-id',
-        payload: { reviewNote: 'Please submit a clearer proof.' },
-      }),
-    );
-  });
-
-  it('shows a conflict response and keeps the dialog open', async () => {
-    state.reject.mockRejectedValue(new Error('Manual payment review is no longer available.'));
-    renderDialog();
-
-    await screen.findByText('123456789012');
-    fireEvent.change(screen.getByRole('textbox'), {
-      target: { value: 'Please submit a clearer proof.' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Reject payment' }));
-
     expect(
-      await screen.findByText('Manual payment review is no longer available.'),
-    ).toBeInTheDocument();
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
+      screen.queryByRole('button', { name: /approve|reject|resubmission/i }),
+    ).not.toBeInTheDocument();
   });
 
   it('handles a protected proof failure without exposing proof details', async () => {
@@ -240,14 +178,14 @@ describe('admin manual payment review dialog', () => {
     expect(screen.queryByAltText('Submitted payment proof')).not.toBeInTheDocument();
   });
 
-  it('disables every review action while a mutation is pending', async () => {
-    state.isPending = true;
+  it('shows historical payment details without manual review actions', async () => {
     renderDialog();
 
     await screen.findByText('123456789012');
-    expect(screen.getByRole('button', { name: 'Approve payment' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Request resubmission' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Reject payment' })).toBeDisabled();
+    await waitFor(() => expect(screen.getByAltText('Submitted payment proof')).toBeInTheDocument());
+    expect(
+      screen.queryByRole('button', { name: /approve|reject|resubmission/i }),
+    ).not.toBeInTheDocument();
   });
 });
 

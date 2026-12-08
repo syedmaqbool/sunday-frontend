@@ -18,11 +18,13 @@ const untracked = git(['ls-files', '--others', '--exclude-standard']);
 const changed = [...new Set([...tracked, ...untracked])].filter(file => /\.(ts|tsx)$/.test(file));
 
 if (changed.length === 0) {
-  console.log(`No changed .ts/.tsx files against ${base}; no related tests to run.`);
+  process.stdout.write(`No changed .ts/.tsx files against ${base}; no related tests to run.\n`);
   process.exit(0);
 }
 
-console.log(`Running related tests for ${changed.length} changed file(s) against ${base}.`);
+process.stdout.write(
+  `Running related tests for ${changed.length} changed file(s) against ${base}.\n`,
+);
 const result = spawnSync('npm', ['run', 'test:focused', '--', ...changed], {
   stdio: 'inherit',
   shell: true,

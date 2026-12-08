@@ -5,10 +5,6 @@ import type { PayFastPayableOrder } from '@/types/payfast.type';
 // The generated API type is string | null, so keep this constant in step with that union.
 export const PAYFAST_LAUNCH_CANCELLATION_REASON = 'PAYFAST_LAUNCH';
 
-export function isPayFastCheckoutEnabled() {
-  return import.meta.env.VITE_PAYFAST_CHECKOUT_ENABLED === 'true';
-}
-
 // Orders created through the manual flow always carry a submission, so an order without one is
 // a PayFast order. Backend retry is idempotent, so FAILED and PENDING (abandoned) are payable too.
 export function canStartPayFastPayment(order: PayFastPayableOrder, now = Date.now()) {

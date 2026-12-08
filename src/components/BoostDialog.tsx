@@ -1,4 +1,3 @@
-import type { ManualPaymentSubmissionValues } from '@/components/ManualPaymentDialog';
 import type { BoostPackage, BoostPlacement } from '@/hooks/useBoosts';
 import type { BoostCampaignQuoteParameters, BoostPurchaseResponse } from '@/types/boost.type';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -19,7 +18,6 @@ import { useMemo, useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
-import { ManualPaymentDialog } from '@/components/ManualPaymentDialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
@@ -37,12 +35,9 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useAuth } from '@/contexts/AuthContext';
-import { deriveBoostPurchaseStatusSource } from '@/hooks/boostPurchaseStatusDerivation';
 import { useBoostPayFastHandoff } from '@/hooks/useBoostPayFastHandoff';
 import { getBoostPackagesOptions } from '@/hooks/useBoosts';
-import { getBoostPurchaseDisplayStatus } from '@/lib/boostStatus';
 import { showErrorToast } from '@/lib/errorToast';
-import { isPayFastCheckoutEnabled } from '@/lib/payfast';
 import { cn } from '@/lib/utilities';
 import {
   getListingBoostCampaignQuoteOptions,
@@ -103,46 +98,6 @@ const packageSelectionSchema = z.object({
 type CampaignFormValues = z.infer<typeof campaignSchema>;
 type PackageSelectionFormValues = z.infer<typeof packageSelectionSchema>;
 
-type PendingBoostPurchase =
-  | {
-      amount: number;
-      durationDays: number;
-      kind: 'campaign';
-      placement: 'FOR_YOU' | 'SEARCH';
-      endsAt: string;
-      startsAt: string;
-    }
-  | { amount: number; kind: 'package'; packageIds: string[] };
-
-function purchaseStatusMessage(purchase: BoostPurchaseResponse['data']) {
-  const amount = Number(purchase.amount).toLocaleString('en-US', {
-    maximumFractionDigits: 2,
-    minimumFractionDigits: 2,
-  });
-
-  const status = getBoostPurchaseDisplayStatus(
-    deriveBoostPurchaseStatusSource(purchase, Date.now()),
-  );
-
-  if (status === 'PENDING_REVIEW')
-    return `Payment proof submitted for Rs ${amount}. Your boost is awaiting payment review and is not active yet.`;
-
-  if (status === 'RESUBMISSION_REQUESTED')
-    return `Payment proof submitted for Rs ${amount}. The admin has requested replacement proof.`;
-
-  if (status === 'REJECTED') return `Payment proof for Rs ${amount} was rejected.`;
-
-  if (status === 'REFUND_REQUIRED')
-    return `Payment verified for Rs ${amount}. Your boost was not activated and a refund is required.`;
-
-  if (status === 'REFUNDED')
-    return `Payment verified for Rs ${amount}. Your boost was not activated and the payment was refunded.`;
-
-  return status === 'ACTIVE'
-    ? `Payment verified for Rs ${amount}. Your boost is active.`
-    : `Payment verified for Rs ${amount}. Your boost is not active yet.`;
-}
-
 // Submit button for a purchase form. `busy` covers both the purchase request and the PayFast handoff.
 function BoostSubmitButton({
   busy,
@@ -171,8 +126,6 @@ function BoostDialog({ listingId, listingTitle, trigger }: Props) {
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
   const [activeTab, setActiveTab] = useState('campaign');
-  const [paymentDialogOpen, setPaymentDialogOpen] = useState(false);
-  const [pendingPurchase, setPendingPurchase] = useState<PendingBoostPurchase | null>(null);
   const [initialCampaignDates] = useState(() => {
     const startDate = new Date();
     return { endDate: addDays(startDate, 7), startDate };
@@ -228,7 +181,6 @@ function BoostDialog({ listingId, listingTitle, trigger }: Props) {
 
   const purchasePackages = useBoostWithPackageMutation();
   const purchaseCampaign = useBoostWithCampaignMutation();
-  const payFastEnabled = isPayFastCheckoutEnabled();
   const { starting: payFastStarting, startHandoff } = useBoostPayFastHandoff(
     'PayFast checkout could not be started. Retry from your boost history before the payment deadline.',
   );
@@ -262,26 +214,14 @@ function BoostDialog({ listingId, listingTitle, trigger }: Props) {
       toast.error('Wait for the campaign quote before continuing.');
       return;
     }
-    if (payFastEnabled) {
-      await payThroughPayFast(() =>
-        purchaseCampaign.mutateAsync({
-          listingId,
-          placement: campaignPlacement,
-          endsAt: campaignEndDate.toISOString(),
-          startsAt: campaignStartDate.toISOString(),
-        }),
-      );
-      return;
-    }
-    setPendingPurchase({
-      amount: Number(campaignQuoteResponse.data.amount),
-      durationDays: campaignQuoteResponse.data.durationDays,
-      kind: 'campaign',
-      placement: campaignPlacement,
-      endsAt: campaignEndDate.toISOString(),
-      startsAt: campaignStartDate.toISOString(),
-    });
-    setPaymentDialogOpen(true);
+    await payThroughPayFast(() =>
+      purchaseCampaign.mutateAsync({
+        listingId,
+        placement: campaignPlacement,
+        endsAt: campaignEndDate.toISOString(),
+        startsAt: campaignStartDate.toISOString(),
+      }),
+    );
   };
 
   const purchaseSelectedPackages = async ({ packageIds }: PackageSelectionFormValues) => {
@@ -289,42 +229,10 @@ function BoostDialog({ listingId, listingTitle, trigger }: Props) {
       toast.error('Not authenticated');
       return;
     }
-    if (payFastEnabled) {
-      const handedOff = await payThroughPayFast(() =>
-        purchasePackages.mutateAsync({ listingId, packageIds }),
-      );
-      if (handedOff) packageForm.reset({ packageIds: [] });
-      return;
-    }
-    setPendingPurchase({ amount: packagesTotal, kind: 'package', packageIds });
-    setPaymentDialogOpen(true);
-  };
-
-  const submitPaymentProof = async (payment: ManualPaymentSubmissionValues) => {
-    if (!pendingPurchase) return;
-
-    let purchaseResponse: BoostPurchaseResponse;
-    if (pendingPurchase.kind === 'package') {
-      purchaseResponse = await purchasePackages.mutateAsync({
-        listingId,
-        packageIds: pendingPurchase.packageIds,
-        ...payment,
-      });
-      packageForm.reset({ packageIds: [] });
-    } else {
-      purchaseResponse = await purchaseCampaign.mutateAsync({
-        listingId,
-        placement: pendingPurchase.placement,
-        endsAt: pendingPurchase.endsAt,
-        startsAt: pendingPurchase.startsAt,
-        ...payment,
-      });
-    }
-
-    toast.success(purchaseStatusMessage(purchaseResponse.data));
-    setPaymentDialogOpen(false);
-    setPendingPurchase(null);
-    setOpen(false);
+    const handedOff = await payThroughPayFast(() =>
+      purchasePackages.mutateAsync({ listingId, packageIds }),
+    );
+    if (handedOff) packageForm.reset({ packageIds: [] });
   };
 
   const grouped = useMemo(() => {
@@ -337,12 +245,12 @@ function BoostDialog({ listingId, listingTitle, trigger }: Props) {
     return g;
   }, [packages]);
 
-  const continueLabel = payFastEnabled ? 'Continue to PayFast' : 'Continue to payment';
-  const payFastNotice = payFastEnabled ? (
+  const continueLabel = 'Continue to PayFast';
+  const payFastNotice = (
     <p className="text-xs text-muted-foreground">
       Pay on PayFast within 30 minutes. Your boost starts only after PayFast confirms payment.
     </p>
-  ) : null;
+  );
 
   return (
     <>
@@ -604,10 +512,7 @@ function BoostDialog({ listingId, listingTitle, trigger }: Props) {
                   <BoostSubmitButton
                     busy={purchaseCampaign.isPending || payFastStarting}
                     disabled={
-                      paymentDialogOpen ||
-                      campaignQuoteLoading ||
-                      !campaignQuoteResponse ||
-                      !!campaignQuoteError
+                      campaignQuoteLoading || !campaignQuoteResponse || !!campaignQuoteError
                     }
                     label={continueLabel}
                   />
@@ -713,7 +618,7 @@ function BoostDialog({ listingId, listingTitle, trigger }: Props) {
                   </div>
                   <BoostSubmitButton
                     busy={purchasePackages.isPending || payFastStarting}
-                    disabled={selected.length === 0 || paymentDialogOpen}
+                    disabled={selected.length === 0}
                     label={continueLabel}
                   />
                 </div>
@@ -722,19 +627,6 @@ function BoostDialog({ listingId, listingTitle, trigger }: Props) {
           </Tabs>
         </DialogContent>
       </Dialog>
-      <ManualPaymentDialog
-        onOpenChange={nextOpen => {
-          setPaymentDialogOpen(nextOpen);
-          if (!nextOpen) setPendingPurchase(null);
-        }}
-        onSubmit={submitPaymentProof}
-        open={paymentDialogOpen}
-        paymentAmount={pendingPurchase?.amount}
-        paymentDurationDays={
-          pendingPurchase?.kind === 'campaign' ? pendingPurchase.durationDays : undefined
-        }
-        submitting={purchasePackages.isPending || purchaseCampaign.isPending}
-      />
     </>
   );
 }

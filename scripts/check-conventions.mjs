@@ -25,7 +25,9 @@ if (staged) {
   changed = git(['diff', '--cached', '--name-only', '--diff-filter=ACMR']);
 } else {
   const diffArgs = ['diff', '--name-only', '--diff-filter=ACMR', base ?? 'HEAD'];
-  changed = [...new Set([...git(diffArgs), ...git(['ls-files', '--others', '--exclude-standard'])])];
+  changed = [
+    ...new Set([...git(diffArgs), ...git(['ls-files', '--others', '--exclude-standard'])]),
+  ];
 }
 changed = changed.map(file => file.split(sep).join('/')).filter(file => /\.(ts|tsx)$/.test(file));
 
@@ -60,20 +62,34 @@ for (const file of changed) {
     const lineNumber = index + 1;
 
     // Module types belong in src/types/<module>.type.ts, not in other source files.
-    if (isSource && !file.startsWith('src/types/') && !isGenerated && /^export\s+(type|interface)\s+\w+/.test(text)) {
-      report(file, lineNumber, 'exported type or interface belongs in src/types/<module>.type.ts (AGENTS.md, Type Conventions)');
+    if (
+      isSource &&
+      !file.startsWith('src/types/') &&
+      !isGenerated &&
+      /^export\s+(type|interface)\s+\w+/.test(text)
+    ) {
+      report(
+        file,
+        lineNumber,
+        'exported type or interface belongs in src/types/<module>.type.ts (AGENTS.md, Type Conventions)',
+      );
     }
 
     // Services return the raw server response, so no .data extraction there.
     if (file.startsWith('src/services/') && /\.data\b/.test(text)) {
-      report(file, lineNumber, 'services return the raw response; do not read .data (AGENTS.md, Service Conventions)');
+      report(
+        file,
+        lineNumber,
+        'services return the raw response; do not read .data (AGENTS.md, Service Conventions)',
+      );
     }
   });
 
   // Named exports with no reference outside their own file are dead exports.
   // Query modules must export their key factory (AGENTS.md, Query Conventions), so those are exempt.
   if (isSource && !isGenerated) {
-    const exportPattern = /^export\s+(?:const|let|function|class|type|interface|enum)\s+([A-Za-z_$][\w$]*)/;
+    const exportPattern =
+      /^export\s+(?:const|let|function|class|type|interface|enum)\s+([A-Za-z_$][\w$]*)/;
     lines.forEach((text, index) => {
       const match = exportPattern.exec(text);
       if (!match) return;
@@ -83,7 +99,11 @@ for (const file of changed) {
         other => other !== file && new RegExp(`\\b${name}\\b`).test(referenceText.get(other)),
       );
       if (!usedElsewhere) {
-        report(file, index + 1, `export "${name}" has no references outside this file; remove the export`);
+        report(
+          file,
+          index + 1,
+          `export "${name}" has no references outside this file; remove the export`,
+        );
       }
     });
   }
@@ -94,4 +114,4 @@ if (violations.length > 0) {
   for (const violation of violations) console.error(`  ${violation}`);
   process.exit(1);
 }
-console.log(`Convention check passed for ${changed.length} changed .ts/.tsx file(s).`);
+process.stdout.write(`Convention check passed for ${changed.length} changed .ts/.tsx file(s).\n`);

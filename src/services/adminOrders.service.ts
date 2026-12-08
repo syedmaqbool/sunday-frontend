@@ -2,7 +2,6 @@ import type {
   AdminOrder,
   AdminOrderDetail,
   AdminOrderListParameters,
-  ManualPaymentReviewPayload,
   ReservedListing,
   ReservedListingParameters,
 } from '@/types/adminOrder.type';
@@ -26,27 +25,6 @@ export function cancelAdminOrder(orderId: string) {
   return authInstance
     .post(`/api/v1/admin/orders/${orderId}/cancel`)
     .json<CancelAdminOrderResponse>();
-}
-
-export function approveAdminManualPayment(orderId: string) {
-  return authInstance
-    .post(`/api/v1/admin/orders/${orderId}/manual-payment/approve`)
-    .json<Response<AdminOrder['manualPaymentSubmissions'][number]>>();
-}
-
-export function rejectAdminManualPayment(orderId: string, payload: ManualPaymentReviewPayload) {
-  return authInstance
-    .post(`/api/v1/admin/orders/${orderId}/manual-payment/reject`, { json: payload })
-    .json<Response<AdminOrder['manualPaymentSubmissions'][number]>>();
-}
-
-export function requestAdminManualPaymentResubmission(
-  orderId: string,
-  payload: ManualPaymentReviewPayload,
-) {
-  return authInstance
-    .post(`/api/v1/admin/orders/${orderId}/manual-payment/request-resubmission`, { json: payload })
-    .json<Response<AdminOrder['manualPaymentSubmissions'][number]>>();
 }
 
 export function getPaymentProofFile(fileId: string) {

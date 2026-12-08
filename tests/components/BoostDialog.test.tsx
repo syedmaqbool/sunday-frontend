@@ -33,8 +33,6 @@ vi.mock('@/services/clientBoost.service', () => ({
   startPayFastBoostCheckout: startPayFastBoostCheckoutMock,
 }));
 vi.mock('@/services/checkout.service', () => ({
-  cancelOrder: vi.fn(),
-  createOrder: vi.fn(),
   quoteCheckout: vi.fn(),
 }));
 vi.mock('sonner', () => ({ toast: { error: toastErrorMock, success: toastSuccessMock } }));

@@ -1,10 +1,9 @@
 import type {
-  CancelOrderResult,
-  CheckoutOrderResult,
   CheckoutQuote,
   CheckoutQuotePayload,
-  CreateOrderPayload,
-  PayFastCheckout,
+  CheckoutSession,
+  CheckoutSessionPayload,
+  CheckoutSessionStart,
 } from '@/types/checkout.type';
 import type { Response } from '@/types/response.type';
 import { authInstance } from '@/services/ky.instance';
@@ -15,20 +14,20 @@ export function quoteCheckout(payload: CheckoutQuotePayload) {
     .json<Response<CheckoutQuote>>();
 }
 
-export function createOrder(payload: CreateOrderPayload) {
+export function createCheckoutSession(payload: CheckoutSessionPayload) {
   return authInstance
-    .post('/api/v1/checkout/orders', { json: payload })
-    .json<Response<CheckoutOrderResult>>();
+    .post('/api/v1/checkout/sessions', { json: payload })
+    .json<Response<CheckoutSessionStart>>();
 }
 
-export function cancelOrder(orderId: string) {
+export function getMyCheckoutSession(checkoutSessionId: string) {
   return authInstance
-    .post(`/api/v1/checkout/orders/${orderId}/cancel`)
-    .json<Response<CancelOrderResult>>();
+    .get(`/api/v1/me/checkout-sessions/${checkoutSessionId}`)
+    .json<Response<CheckoutSession>>();
 }
 
-export function startPayFastCheckout(orderId: string) {
+export function cancelMyCheckoutSession(checkoutSessionId: string) {
   return authInstance
-    .post(`/api/v1/checkout/orders/${orderId}/payfast`)
-    .json<Response<PayFastCheckout>>();
+    .post(`/api/v1/me/checkout-sessions/${checkoutSessionId}/cancel`)
+    .json<Response<CheckoutSession>>();
 }

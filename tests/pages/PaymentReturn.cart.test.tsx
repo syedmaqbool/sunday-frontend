@@ -12,8 +12,27 @@ const { authState, fetchMarketplaceListingMock } = vi.hoisted(() => ({
   fetchMarketplaceListingMock: vi.fn(),
 }));
 
+const cancelSessionMock = vi.hoisted(() =>
+  vi.fn().mockResolvedValue({
+    data: { id: 's1', status: 'COMPLETED', orderId: 'order-id' },
+  }),
+);
+
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => authState }));
 vi.mock('@/lib/analytics', () => ({ trackEvent: vi.fn() }));
+vi.mock('@tanstack/react-query', async importOriginal => {
+  const actual = await importOriginal<typeof import('@tanstack/react-query')>();
+  return {
+    ...actual,
+    useQuery: () => ({ data: { data: { id: 's1', status: 'COMPLETED', orderId: 'order-id' } } }),
+  };
+});
+vi.mock('@/queries/checkout.query', () => ({
+  getCheckoutSessionOptions: () => ({ queryKey: ['checkout', 'checkout-session'] }),
+  useCancelCheckoutSessionMutation: () => ({ mutateAsync: cancelSessionMock }),
+}));
+vi.mock('@/components/Navbar', () => ({ default: () => <nav /> }));
+vi.mock('@/components/Footer', () => ({ default: () => <footer /> }));
 vi.mock('@/queries/marketplace.query', () => ({
   fetchMarketplaceListing: fetchMarketplaceListingMock,
 }));
@@ -53,7 +72,7 @@ describe('payment return with the real cart', () => {
     localStorage.setItem('cart:user-id', JSON.stringify([{ listing }]));
   });
 
-  it.each(['/payment/success?orderId=order-id', '/payment/cancel?orderId=order-id'])(
+  it.each(['/payment/success?checkoutSessionId=s1', '/payment/cancel?checkoutSessionId=s1'])(
     'leaves the signed-in buyer with an empty cart after auth resolves on %s',
     async path => {
       const { rerender } = render(<Tree path={path} />);

@@ -1,8 +1,7 @@
 import type { Order } from '@/types/order.type';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { HTTPError } from 'ky';
 import {
-  AlertCircle,
   ArrowLeft,
   CheckCircle2,
   Clock3,
@@ -12,7 +11,7 @@ import {
   Package,
   XCircle,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import Footer from '@/components/Footer';
 import {
@@ -21,49 +20,15 @@ import {
   ManualVerificationStatus,
 } from '@/components/ManualVerificationStatus';
 import Navbar from '@/components/Navbar';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { useAuth } from '@/contexts/AuthContext';
-import { useCart } from '@/contexts/CartContext';
 import { toast } from '@/hooks/use-toast';
 import { trackEvent } from '@/lib/analytics';
-import {
-  canStartPayFastPayment,
-  PAYFAST_LAUNCH_CANCELLATION_REASON,
-  startPayFastHandoff,
-} from '@/lib/payfast';
 import { formatEnumLabel } from '@/lib/utilities';
-import { useCancelOrderMutation, useStartPayFastCheckoutMutation } from '@/queries/checkout.query';
-import { fetchMarketplaceListing } from '@/queries/marketplace.query';
-import { getMyOrderOptions, myOrdersQueryKey } from '@/queries/myOrders.query';
+import { getMyOrderOptions } from '@/queries/myOrders.query';
 
-function getErrorMessage(error: unknown, fallback: string) {
-  if (error instanceof Error && error.message) return error.message;
-  if (
-    typeof error === 'object' &&
-    error !== null &&
-    'message' in error &&
-    typeof error.message === 'string'
-  )
-    return error.message;
-  return fallback;
-}
-
-function getConfirmationCopy(
-  order: Order,
-  isPayFastPayable: boolean,
-): { description: string; heading: string } {
+function getConfirmationCopy(order: Order): { description: string; heading: string } {
   if (order.status === 'CANCELLED' && order.paymentStatus === 'PAID') {
     return {
       description:
@@ -81,13 +46,6 @@ function getConfirmationCopy(
   }
 
   if (order.status === 'CANCELLED') {
-    if (order.cancellationReason === PAYFAST_LAUNCH_CANCELLATION_REASON) {
-      return {
-        description:
-          'This unpaid order was cancelled when PayFast checkout launched. No payment is due.',
-        heading: 'Order cancelled',
-      };
-    }
     return {
       description: order.cancellationReason
         ? formatEnumLabel(order.cancellationReason)
@@ -103,32 +61,17 @@ function getConfirmationCopy(
   }
   if (order.paymentStatus === 'PENDING') {
     return {
-      description: isPayFastPayable
-        ? 'We are waiting for PayFast to confirm your payment. This page updates automatically. If you did not finish paying, continue to PayFast below.'
-        : 'Your payment is awaiting confirmation.',
+      description: 'Your payment is awaiting confirmation.',
       heading: 'Payment is being verified',
     };
   }
   if (order.paymentStatus === 'FAILED') {
     return {
-      description: isPayFastPayable
-        ? 'Your payment could not be confirmed. You can retry payment before the deadline.'
-        : 'Your payment could not be confirmed. Please contact the store for help.',
+      description: 'Your payment could not be confirmed. Please contact the store for help.',
       heading: 'Payment failed',
     };
   }
-  return {
-    description: 'Your order is awaiting payment.',
-    heading: 'Payment is pending',
-  };
-}
-
-const PAYFAST_CONFIRMATION_POLL_MS = 5_000;
-
-function getPayFastButtonLabel(paymentStatus: Order['paymentStatus']) {
-  if (paymentStatus === 'FAILED') return 'Retry payment';
-  if (paymentStatus === 'PENDING') return 'Continue to PayFast';
-  return 'Pay with PayFast';
+  return { description: 'Your order is being prepared.', heading: 'Order confirmed' };
 }
 
 function OrderConfirmation() {
@@ -136,16 +79,6 @@ function OrderConfirmation() {
   const { loading: authLoading, user } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
-  const { addItem } = useCart();
-  const { mutateAsync: cancelOrder } = useCancelOrderMutation();
-  const { mutateAsync: startPayFastCheckout } = useStartPayFastCheckoutMutation();
-  const [payFastError, setPayFastError] = useState<string | null>(null);
-  const [startingPayFast, setStartingPayFast] = useState(false);
-  const [cancelError, setCancelError] = useState<string | null>(null);
-  const [cancelOpen, setCancelOpen] = useState(false);
-  const [cancelling, setCancelling] = useState(false);
-  const [currentTime, setCurrentTime] = useState(() => Date.now());
   const orderQueryEnabled = Boolean(id) && Boolean(user) && !authLoading;
 
   useEffect(() => {
@@ -168,91 +101,15 @@ function OrderConfirmation() {
   } = useQuery({
     ...getMyOrderOptions(id ?? ''),
     enabled: orderQueryEnabled,
-    refetchInterval: query =>
-      query.state.data?.data.paymentStatus === 'PENDING' ? PAYFAST_CONFIRMATION_POLL_MS : false,
     retry: false,
   });
   const order = orderResponse?.data;
-
-  const handlePayFastPayment = async () => {
-    if (!order || startingPayFast) return;
-
-    setStartingPayFast(true);
-    setPayFastError(null);
-    await startPayFastHandoff(
-      () => startPayFastCheckout(order.id),
-      async paymentError => {
-        if (paymentError instanceof HTTPError && paymentError.response.status === 409) {
-          await queryClient.refetchQueries({ queryKey: myOrdersQueryKey.detail(order.id) });
-        }
-        setPayFastError(getErrorMessage(paymentError, 'PayFast checkout could not be started.'));
-        setStartingPayFast(false);
-      },
-    );
-  };
-
-  useEffect(() => {
-    // Re-render when the order deadline passes so Pay, Retry and correction actions hide on time.
-    if (!order?.expiresAt) return;
-
-    const currentTimestamp = Date.now();
-    const orderDeadline = Date.parse(order.expiresAt);
-    setCurrentTime(currentTimestamp);
-    const remainingTime = orderDeadline - currentTimestamp;
-    if (remainingTime <= 0) return;
-
-    let timeoutId: ReturnType<typeof globalThis.setTimeout>;
-    const updateTimeAtDeadline = () => {
-      const updatedTimestamp = Date.now();
-      setCurrentTime(updatedTimestamp);
-      const timeUntilDeadline = orderDeadline - updatedTimestamp;
-      if (timeUntilDeadline > 0) {
-        timeoutId = setTimeout(updateTimeAtDeadline, Math.min(timeUntilDeadline, 2_147_483_647));
-      }
-    };
-    timeoutId = setTimeout(updateTimeAtDeadline, Math.min(remainingTime, 2_147_483_647));
-    return () => clearTimeout(timeoutId);
-  }, [order]);
 
   useEffect(() => {
     if (!orderQueryEnabled || isLoading || order) return;
     if (!error || (error instanceof HTTPError && error.response.status === 404))
       navigate('/profile', { replace: true });
   }, [error, isLoading, navigate, order, orderQueryEnabled]);
-
-  const handleCancel = async () => {
-    if (!order || cancelling) return;
-    setCancelling(true);
-    setCancelError(null);
-    try {
-      const response = await cancelOrder(order.id);
-      await Promise.all(
-        response.data.restorableListingIds.map(async listingId => {
-          const listing = await fetchMarketplaceListing(listingId);
-          if (listing) addItem(listing);
-        }),
-      );
-      await queryClient.refetchQueries({ queryKey: myOrdersQueryKey.detail(order.id) });
-      setCancelOpen(false);
-      toast({ title: 'Order cancelled' });
-    } catch (cancellationError) {
-      if (cancellationError instanceof HTTPError && cancellationError.response.status === 409) {
-        await queryClient.refetchQueries({ queryKey: myOrdersQueryKey.detail(order.id) });
-        setCancelError(
-          'This order changed while you were viewing it. We refreshed the latest order state.',
-        );
-      } else {
-        setCancelError(
-          getErrorMessage(
-            cancellationError,
-            'Order could not be cancelled. Refresh and try again.',
-          ),
-        );
-      }
-    } finally {
-      setCancelling(false);
-    }
-  };
 
   useEffect(() => {
     if (!order || order.paymentStatus !== 'PAID') return;
@@ -325,12 +182,10 @@ function OrderConfirmation() {
   });
   const isCancelled = order.status === 'CANCELLED';
   const isPaid = order.paymentStatus === 'PAID';
-  const isPending = order.status === 'AWAITING_PAYMENT' && order.paymentStatus === 'PENDING';
   const verificationState = getManualVerificationState(order);
   const hasManualPayment = Boolean(order.manualPaymentSubmission);
-  const isPayFastPayable = canStartPayFastPayment(order, currentTime);
   const visiblePaymentStatus = isCancelled && !isPaid ? null : order.paymentStatus;
-  const { description, heading } = getConfirmationCopy(order, isPayFastPayable);
+  const { description, heading } = getConfirmationCopy(order);
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -367,8 +222,6 @@ function OrderConfirmation() {
                   aria-label="Payment awaiting admin approval"
                   className="h-8 w-8 animate-spin text-primary"
                 />
-              ) : isPending ? (
-                <Loader2 className="h-8 w-8 animate-spin text-primary" />
               ) : (
                 <XCircle className="h-8 w-8 text-destructive" />
               )}
@@ -426,93 +279,6 @@ function OrderConfirmation() {
               lg:grid-cols-5
             "
           >
-            {isPayFastPayable && (
-              <div
-                className="
-                  space-y-2 rounded-lg border border-border bg-card p-4
-                  sm:col-span-5 sm:p-6
-                  lg:col-span-5
-                "
-              >
-                <Button
-                  onClick={() => void handlePayFastPayment()}
-                  disabled={startingPayFast}
-                  type="button"
-                  className="w-full"
-                >
-                  {startingPayFast ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    getPayFastButtonLabel(order.paymentStatus)
-                  )}
-                </Button>
-                {order.expiresAt && (
-                  <p className="text-center text-xs text-muted-foreground">
-                    Pay by{' '}
-                    {new Date(order.expiresAt).toLocaleString('en-GB', {
-                      dateStyle: 'medium',
-                      timeStyle: 'short',
-                    })}
-                  </p>
-                )}
-                {payFastError && (
-                  <p role="alert" className="flex items-start gap-2 text-sm text-destructive">
-                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                    {payFastError}
-                  </p>
-                )}
-              </div>
-            )}
-            {hasManualPayment && (
-              <div
-                className="
-                  space-y-2 rounded-lg border border-border bg-card p-4
-                  sm:col-span-5 sm:p-6
-                  lg:col-span-5
-                "
-              >
-                {order.canCancel && !isCancelled && !isPaid && (
-                  <AlertDialog onOpenChange={setCancelOpen} open={cancelOpen}>
-                    <AlertDialogTrigger asChild>
-                      <Button type="button" variant="outline" className="w-full">
-                        Cancel order
-                      </Button>
-                    </AlertDialogTrigger>
-                    <AlertDialogContent>
-                      <AlertDialogHeader>
-                        <AlertDialogTitle>Cancel this order?</AlertDialogTitle>
-                        <AlertDialogDescription>
-                          This will cancel the order and release any listings the store makes
-                          available again. This cannot be undone.
-                        </AlertDialogDescription>
-                      </AlertDialogHeader>
-                      {cancelError && (
-                        <p role="alert" className="flex items-start gap-2 text-sm text-destructive">
-                          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                          {cancelError}
-                        </p>
-                      )}
-                      <AlertDialogFooter>
-                        <AlertDialogCancel disabled={cancelling}>Keep order</AlertDialogCancel>
-                        <AlertDialogAction
-                          onClick={event => {
-                            event.preventDefault();
-                            void handleCancel();
-                          }}
-                          disabled={cancelling}
-                        >
-                          {cancelling ? (
-                            <Loader2 className="h-4 w-4 animate-spin" />
-                          ) : (
-                            'Cancel order'
-                          )}
-                        </AlertDialogAction>
-                      </AlertDialogFooter>
-                    </AlertDialogContent>
-                  </AlertDialog>
-                )}
-              </div>
-            )}
             {/* Items */}
             <div
               className="

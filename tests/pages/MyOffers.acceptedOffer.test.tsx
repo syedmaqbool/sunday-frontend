@@ -6,7 +6,8 @@ import MyOffers from '@/pages/MyOffers';
 import { marketplaceQueryKey } from '@/queries/marketplace.query';
 import { myListingsQueryKey } from '@/queries/myListings.query';
 
-const { serviceMocks } = vi.hoisted(() => ({
+const { cartState, serviceMocks } = vi.hoisted(() => ({
+  cartState: { items: [] as { listing: Record<string, unknown> }[] },
   serviceMocks: {
     listMyOffers: vi.fn(),
     listMyReviews: vi.fn(),
@@ -36,6 +37,7 @@ vi.mock('@/services/myorders.service', async importOriginal => {
 vi.mock('@/contexts/AuthContext', () => ({
   useAuth: () => ({ loading: false, user: { id: 'buyer-1' } }),
 }));
+vi.mock('@/contexts/CartContext', () => ({ useCart: () => ({ items: cartState.items }) }));
 
 vi.mock('@/components/Navbar', () => ({ default: () => null }));
 vi.mock('@/components/Footer', () => ({ default: () => null }));
@@ -93,6 +95,7 @@ function renderPage() {
 }
 
 beforeEach(() => {
+  cartState.items = [];
   serviceMocks.offer = {
     id: 'offer-1',
     buyerId: 'buyer-1',
@@ -180,25 +183,21 @@ describe('accepted offer payment window', () => {
     expect(screen.getByText('Accepted')).toBeInTheDocument();
   });
 
-  it('hides buyer cancellation after checkout created an active order', async () => {
-    serviceMocks.listOrders.mockResolvedValue(
-      makePaginatedResponse([
-        {
-          id: 'order-1',
-          items: [
-            {
-              offerId: 'offer-1',
-              status: 'AWAITING_PAYMENT',
-            },
-          ],
-          status: 'AWAITING_PAYMENT',
+  it('keeps the accepted offer available but blocks withdrawal while it is in the checkout cart', async () => {
+    cartState.items = [
+      {
+        listing: {
+          id: 'listing-1',
+          reservedForCurrentUser: true,
+          reservedOfferId: 'offer-1',
         },
-      ]),
-    );
+      },
+    ];
 
     renderPage();
 
     expect(await screen.findByText('Accepted')).toBeInTheDocument();
+    expect(screen.getByText('Vintage jacket')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cancel offer' })).not.toBeInTheDocument();
   });
 

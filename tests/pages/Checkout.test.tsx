@@ -2,7 +2,7 @@ import type { CheckoutQuote } from '@/types/checkout.type';
 import type { MarketplaceListing } from '@/types/marketplace.type';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test';
+import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { toast } from '@/hooks/use-toast';
 import Checkout from '@/pages/Checkout';
 
@@ -18,14 +18,12 @@ const {
   cartState,
   clearCartMock,
   createCheckoutMock,
-  payFastSubmissions,
+  submitPayFastCheckoutMock,
   quoteCheckoutMock,
   removeItemMock,
-  startPayFastCheckoutMock,
 } = vi.hoisted(() => ({
   clearCartMock: vi.fn(),
-  payFastSubmissions: [] as { action: string; fields: Record<string, string> }[],
-  startPayFastCheckoutMock: vi.fn(),
+  submitPayFastCheckoutMock: vi.fn(),
   cartState: {
     items: [
       {
@@ -56,10 +54,12 @@ vi.mock('@/contexts/CartContext', () => ({
   }),
 }));
 vi.mock('@/hooks/use-toast', () => ({ toast: vi.fn() }));
+vi.mock('@/lib/payfast', () => ({
+  submitPayFastCheckout: submitPayFastCheckoutMock,
+}));
 vi.mock('@/queries/checkout.query', () => ({
   useCheckoutQuoteMutation: () => ({ mutateAsync: quoteCheckoutMock }),
-  useCreateCheckoutMutation: () => ({ mutateAsync: createCheckoutMock }),
-  useStartPayFastCheckoutMutation: () => ({ mutateAsync: startPayFastCheckoutMock }),
+  useCreateCheckoutSessionMutation: () => ({ mutateAsync: createCheckoutMock }),
 }));
 vi.mock('@/queries/marketplace.query', () => ({ getListingMediaUrls: () => [] }));
 vi.mock('@/lib/analytics', () => ({ trackEvent: vi.fn() }));
@@ -177,8 +177,9 @@ describe('checkout', () => {
   beforeEach(() => {
     createCheckoutMock.mockReset().mockResolvedValue({
       data: {
-        manualPaymentSubmission: { id: 'submission-id' },
-        order: { id: 'order-id' },
+        checkoutSession: { id: 'session-id' },
+        fields: { TOKEN: 'token' },
+        paymentUrl: 'https://payfast.example/checkout',
       },
     });
     quoteCheckoutMock
@@ -556,39 +557,19 @@ describe('checkout', () => {
   });
 
   describe('PayFast checkout', () => {
-    let submitSpy: ReturnType<typeof vi.spyOn<HTMLFormElement, 'submit'>>;
-
     beforeEach(() => {
-      startPayFastCheckoutMock.mockReset().mockResolvedValue({
+      clearCartMock.mockReset();
+      submitPayFastCheckoutMock.mockReset();
+      createCheckoutMock.mockResolvedValue({
         data: {
-          accessToken: 'access-token',
-          amount: 1000,
-          basketId: 'order-id',
-          currencyCode: 'PKR',
-          fields: { BASKET_ID: 'order-id', TOKEN: 'access-token' },
+          checkoutSession: { id: 'session-id', status: 'ACTIVE', orderId: null },
+          fields: { BASKET_ID: 'session-id', TOKEN: 'access-token' },
           paymentUrl: 'https://payfast.example/checkout',
         },
       });
-      clearCartMock.mockReset();
-      payFastSubmissions.length = 0;
-      submitSpy = vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(function (
-        this: HTMLFormElement,
-      ) {
-        payFastSubmissions.push({
-          action: this.action,
-          fields: Object.fromEntries(
-            Array.from(this.querySelectorAll('input')).map(input => [input.name, input.value]),
-          ),
-        });
-      });
-      createCheckoutMock.mockResolvedValue({ data: { order: { id: 'order-id' } } });
     });
 
-    afterEach(() => {
-      submitSpy.mockRestore();
-    });
-
-    it('creates the order without payment proof and hands the buyer to hosted PayFast', async () => {
+    it('creates a checkout session and hands the buyer to hosted PayFast without clearing the cart', async () => {
       renderCheckout();
       await waitFor(() =>
         expect(screen.getByRole('button', { name: 'Place Order' })).toBeEnabled(),
@@ -597,7 +578,7 @@ describe('checkout', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Place Order' }));
 
-      await waitFor(() => expect(payFastSubmissions).toHaveLength(1));
+      await waitFor(() => expect(submitPayFastCheckoutMock).toHaveBeenCalledTimes(1));
       expect(
         screen.queryByRole('button', { name: 'Submit payment proof' }),
       ).not.toBeInTheDocument();
@@ -611,20 +592,17 @@ describe('checkout', () => {
       const orderPayload = createCheckoutMock.mock.calls[0][0] as Record<string, unknown>;
       expect(orderPayload).not.toHaveProperty('proofFileId');
       expect(orderPayload).not.toHaveProperty('senderAccountNumber');
-      expect(startPayFastCheckoutMock).toHaveBeenCalledWith('order-id');
-      expect(payFastSubmissions).toEqual([
-        {
-          action: 'https://payfast.example/checkout',
-          fields: { BASKET_ID: 'order-id', TOKEN: 'access-token' },
-        },
-      ]);
+      expect(submitPayFastCheckoutMock).toHaveBeenCalledWith({
+        fields: { BASKET_ID: 'session-id', TOKEN: 'access-token' },
+        paymentUrl: 'https://payfast.example/checkout',
+      });
+      expect(clearCartMock).not.toHaveBeenCalled();
     });
 
-    it('keeps the cart in place through the PayFast handoff so it only empties once the buyer returns', async () => {
-      let resolveStart!: (value: unknown) => void;
-      startPayFastCheckoutMock.mockReturnValueOnce(
-        new Promise(resolve => {
-          resolveStart = resolve;
+    it('reports a session start failure and keeps the buyer on checkout with the cart intact', async () => {
+      createCheckoutMock.mockRejectedValue(
+        Object.assign(new Error('PayFast is currently unavailable.'), {
+          response: { status: 502 },
         }),
       );
       renderCheckout();
@@ -635,42 +613,14 @@ describe('checkout', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Place Order' }));
 
-      await waitFor(() => expect(startPayFastCheckoutMock).toHaveBeenCalledWith('order-id'));
-      expect(clearCartMock).not.toHaveBeenCalled();
-
-      resolveStart({
-        data: {
-          accessToken: 'access-token',
-          amount: 1000,
-          basketId: 'order-id',
-          currencyCode: 'PKR',
-          fields: { BASKET_ID: 'order-id', TOKEN: 'access-token' },
-          paymentUrl: 'https://payfast.example/checkout',
-        },
-      });
-      await waitFor(() => expect(payFastSubmissions).toHaveLength(1));
-      expect(clearCartMock).not.toHaveBeenCalled();
-    });
-
-    it('keeps the created order and reports an error when PayFast cannot start', async () => {
-      startPayFastCheckoutMock.mockRejectedValue(new Error('PayFast is currently unavailable.'));
-      renderCheckout();
-      await waitFor(() =>
-        expect(screen.getByRole('button', { name: 'Place Order' })).toBeEnabled(),
-      );
-      fillShippingInformation();
-
-      fireEvent.click(screen.getByRole('button', { name: 'Place Order' }));
-
-      await waitFor(() => expect(startPayFastCheckoutMock).toHaveBeenCalledWith('order-id'));
-      expect(createCheckoutMock).toHaveBeenCalledTimes(1);
-      expect(payFastSubmissions).toHaveLength(0);
-      expect(clearCartMock).toHaveBeenCalledTimes(1);
       await waitFor(() =>
         expect(toast).toHaveBeenCalledWith(
           expect.objectContaining({ description: 'PayFast is currently unavailable.' }),
         ),
       );
+      expect(createCheckoutMock).toHaveBeenCalledTimes(1);
+      expect(submitPayFastCheckoutMock).not.toHaveBeenCalled();
+      expect(clearCartMock).not.toHaveBeenCalled();
     });
   });
 });

@@ -602,8 +602,7 @@ function OrderCard({ order }: { order: Order }) {
   const items = order.items;
   const itemCount = items.reduce((s, it) => s + it.quantity, 0);
   const firstImage = items[0]?.imageUrl || '/placeholder.svg';
-  const visiblePaymentStatus =
-    order.status === 'CANCELLED' && order.paymentStatus !== 'PAID' ? null : order.paymentStatus;
+  const visiblePaymentStatus = order.paymentStatus === 'PAID' ? order.paymentStatus : null;
 
   return (
     <Card>

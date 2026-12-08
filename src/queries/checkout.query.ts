@@ -1,17 +1,26 @@
-import type { CheckoutQuotePayload, CreateOrderPayload } from '@/types/checkout.type';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import type { CheckoutQuotePayload, CheckoutSessionPayload } from '@/types/checkout.type';
+import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 import { marketplaceQueryKey } from '@/queries/marketplace.query';
 import { myOrdersQueryKey } from '@/queries/myOrders.query';
 import {
-  cancelOrder,
-  createOrder,
+  cancelMyCheckoutSession,
+  createCheckoutSession,
+  getMyCheckoutSession,
   quoteCheckout,
-  startPayFastCheckout,
 } from '@/services/checkout.service';
 
 export const checkoutQueryKey = {
   all: () => ['checkout'] as const,
+  checkoutSessionDetail: (id: string) =>
+    [...checkoutQueryKey.all(), 'checkout-session', 'detail', id] as const,
 };
+
+export function getCheckoutSessionOptions(id: string) {
+  return queryOptions({
+    queryFn: () => getMyCheckoutSession(id),
+    queryKey: checkoutQueryKey.checkoutSessionDetail(id),
+  });
+}
 
 export function useCheckoutQuoteMutation() {
   return useMutation({
@@ -19,38 +28,25 @@ export function useCheckoutQuoteMutation() {
   });
 }
 
-export function useCreateCheckoutMutation() {
+export function useCreateCheckoutSessionMutation() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (payload: CreateOrderPayload) => createOrder(payload),
+    mutationFn: (payload: CheckoutSessionPayload) => createCheckoutSession(payload),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: myOrdersQueryKey.all() });
       void queryClient.invalidateQueries({ queryKey: marketplaceQueryKey.all() });
     },
   });
 }
 
-export function useStartPayFastCheckoutMutation() {
+export function useCancelCheckoutSessionMutation() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (orderId: string) => startPayFastCheckout(orderId),
-    onSuccess: () => {
+    mutationFn: (id: string) => cancelMyCheckoutSession(id),
+    onSuccess: (_response, id) => {
+      void queryClient.invalidateQueries({ queryKey: checkoutQueryKey.checkoutSessionDetail(id) });
       void queryClient.invalidateQueries({ queryKey: myOrdersQueryKey.all() });
-    },
-  });
-}
-
-export function useCancelOrderMutation() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: (orderId: string) => cancelOrder(orderId),
-    onSuccess: (_response, orderId) => {
-      void queryClient.invalidateQueries({ queryKey: myOrdersQueryKey.all() });
-      void queryClient.invalidateQueries({ queryKey: myOrdersQueryKey.detail(orderId) });
-      void queryClient.invalidateQueries({ queryKey: marketplaceQueryKey.all() });
     },
   });
 }

@@ -56,12 +56,6 @@ describe('manual verification state', () => {
     expect(getManualVerificationState(order({ expiresAt: null }))).toBe('SUBMITTED');
   });
 
-  it('recognizes an ordinary submitted order as expired when its review window passed before backend cleanup', () => {
-    expect(getManualVerificationState(order({ expiresAt: '2020-01-01T00:00:00.000Z' }))).toBe(
-      'EXPIRED',
-    );
-  });
-
   it('recognizes payment expiry from the backend cancellation reason', () => {
     expect(
       getManualVerificationState(
@@ -74,7 +68,7 @@ describe('manual verification state', () => {
     expect(getManualVerificationState(order({ status: 'CANCELLED' }))).toBe('CANCELLED');
   });
 
-  it('recognizes an unpaid order as expired when its deadline passed before backend cleanup', () => {
+  it('does not render an unpaid-order state when its deadline passed before backend cleanup', () => {
     expect(
       getManualVerificationState(
         order({
@@ -82,7 +76,7 @@ describe('manual verification state', () => {
           expiresAt: '2020-01-01T00:00:00.000Z',
         }),
       ),
-    ).toBe('EXPIRED');
+    ).toBe('LEGACY');
   });
 
   it('keeps orders without a manual submission on the legacy path', () => {
@@ -124,7 +118,7 @@ describe('manualVerificationStatus', () => {
     expect(screen.getByText(/payment review deadline/i)).toBeInTheDocument();
   });
 
-  it('shows the expired payment deadline before backend cleanup updates the order', () => {
+  it('does not show an unpaid-order deadline before backend cleanup updates the order', () => {
     render(
       <ManualVerificationStatus
         order={order({
@@ -134,8 +128,8 @@ describe('manualVerificationStatus', () => {
       />,
     );
 
-    expect(screen.getByText('Expired')).toBeInTheDocument();
-    expect(screen.getByText(/payment deadline:/i)).toBeInTheDocument();
+    expect(screen.queryByText('Expired')).not.toBeInTheDocument();
+    expect(screen.queryByText(/payment deadline:/i)).not.toBeInTheDocument();
   });
 
   it('shows the correction deadline when the backend requests resubmission', () => {

@@ -24,8 +24,6 @@ vi.mock('@/services/clientBoost.service', () => ({
 }));
 
 vi.mock('@/services/checkout.service', () => ({
-  cancelOrder: vi.fn(),
-  createOrder: vi.fn(),
   quoteCheckout: vi.fn(),
 }));
 

@@ -3,7 +3,7 @@ import { AlertCircle, CheckCircle2, Clock3, XCircle } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utilities';
 
-export type ManualVerificationState =
+type ManualVerificationState =
   | 'APPROVED'
   | 'CANCELLED'
   | 'EXPIRED'
@@ -12,17 +12,14 @@ export type ManualVerificationState =
   | 'RESUBMISSION_REQUESTED'
   | 'SUBMITTED';
 
-export interface ManualVerificationCopy {
+interface ManualVerificationCopy {
   description: string;
   heading: string;
   label: string;
 }
 
 export function getManualVerificationState(
-  order: Pick<
-    Order,
-    'cancellationReason' | 'expiresAt' | 'manualPaymentSubmission' | 'paymentStatus' | 'status'
-  >,
+  order: Pick<Order, 'cancellationReason' | 'expiresAt' | 'manualPaymentSubmission' | 'status'>,
 ): ManualVerificationState {
   if (order.status === 'CANCELLED')
     return order.cancellationReason === 'PAYMENT_EXPIRED' ? 'EXPIRED' : 'CANCELLED';
@@ -31,16 +28,6 @@ export function getManualVerificationState(
   if (submissionStatus === 'APPROVED') return 'APPROVED';
   if (submissionStatus === 'REJECTED') return 'REJECTED';
   if (submissionStatus === 'RESUBMISSION_REQUESTED') return 'RESUBMISSION_REQUESTED';
-
-  // Accepted-offer proof under review has no expiresAt; ordinary review windows still lapse.
-  if (
-    order.status === 'AWAITING_PAYMENT' &&
-    order.paymentStatus !== 'PAID' &&
-    order.expiresAt &&
-    new Date(order.expiresAt).getTime() <= Date.now()
-  ) {
-    return 'EXPIRED';
-  }
 
   if (submissionStatus === 'SUBMITTED') return 'SUBMITTED';
 
@@ -117,10 +104,7 @@ export function ManualVerificationStatus({
 }: {
   className?: string;
   compact?: boolean;
-  order: Pick<
-    Order,
-    'cancellationReason' | 'expiresAt' | 'manualPaymentSubmission' | 'paymentStatus' | 'status'
-  >;
+  order: Pick<Order, 'cancellationReason' | 'expiresAt' | 'manualPaymentSubmission' | 'status'>;
 }) {
   const state = getManualVerificationState(order);
   if (state === 'LEGACY' || (state === 'CANCELLED' && !order.manualPaymentSubmission)) return null;

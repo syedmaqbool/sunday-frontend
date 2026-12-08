@@ -2,7 +2,7 @@ import type { BoostPayFastCheckoutVariables } from '@/types/boost.type';
 
 import { useState } from 'react';
 import { showErrorToast } from '@/lib/errorToast';
-import { startPayFastHandoff } from '@/lib/payfast';
+import { submitPayFastCheckout } from '@/lib/payfast';
 import { useStartPayFastBoostCheckoutMutation } from '@/queries/clientBoost.query';
 
 // Starts hosted PayFast checkout for a boost purchase and hands the seller over. `starting` stays
@@ -14,10 +14,12 @@ export function useBoostPayFastHandoff(startFailureMessage: string) {
   const startHandoff = async (variables: BoostPayFastCheckoutVariables) => {
     setStarting(true);
     try {
-      return await startPayFastHandoff(
-        () => startPayFastBoost.mutateAsync(variables),
-        error => showErrorToast(error, startFailureMessage),
-      );
+      const response = await startPayFastBoost.mutateAsync(variables);
+      submitPayFastCheckout(response.data);
+      return true;
+    } catch (error: unknown) {
+      showErrorToast(error, startFailureMessage);
+      return false;
     } finally {
       setStarting(false);
     }

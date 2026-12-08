@@ -21,9 +21,9 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { useAuth } from '@/contexts/AuthContext';
+import { useCart } from '@/contexts/CartContext';
 import { showErrorToast } from '@/lib/errorToast';
 import { formatEnumLabel } from '@/lib/utilities';
-import { getMyOrdersOptions } from '@/queries/myOrders.query';
 import {
   getMyReviewedOfferIdsOptions,
   getSentOfferSelectionOptions,
@@ -46,6 +46,7 @@ function statusBadge(s: string) {
 function MyOffers() {
   const [currentTime, setCurrentTime] = useState(() => Date.now());
   const { loading: authLoading, user } = useAuth();
+  const { items: cartItems } = useCart();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const selectedOfferId = searchParams.get('offer');
@@ -63,12 +64,6 @@ function MyOffers() {
 
   const { data: sentResponse, isLoading: loadingSent } = useQuery(getSentOffersOptions(user?.id));
   const sent = sentResponse?.data ?? [];
-  const {
-    data: ordersResponse,
-    isError: ordersFailed,
-    isFetching: refreshingOrders,
-    isLoading: loadingOrders,
-  } = useQuery(getMyOrdersOptions(!!user));
   const withdrawOffer = useWithdrawOfferMutation(undefined, user?.id);
   const { data: selectedOfferResponse, isLoading: loadingSelectedOffer } = useQuery(
     getSentOfferSelectionOptions(selectedOfferId, user?.id),
@@ -112,16 +107,6 @@ function MyOffers() {
       .map(review => review.offerId)
       .filter((offerId): offerId is string => offerId !== null),
   );
-  const activeCheckoutOfferIds = new Set(
-    (ordersResponse?.data ?? []).flatMap(order =>
-      order.status === 'AWAITING_PAYMENT'
-        ? order.items
-            .filter(item => item.status === 'AWAITING_PAYMENT' && item.offerId)
-            .map(item => item.offerId!)
-        : [],
-    ),
-  );
-
   if (authLoading) return null;
 
   return (
@@ -283,10 +268,12 @@ function MyOffers() {
                       {offer.status === 'ACCEPTED' &&
                         offer.reservedUntil &&
                         new Date(offer.reservedUntil).getTime() > currentTime &&
-                        !activeCheckoutOfferIds.has(offer.id) &&
-                        !loadingOrders &&
-                        !refreshingOrders &&
-                        !ordersFailed && (
+                        !cartItems.some(
+                          ({ listing }) =>
+                            listing.id === offer.listingId &&
+                            listing.reservedForCurrentUser &&
+                            listing.reservedOfferId === offer.id,
+                        ) && (
                           <Button
                             onClick={() => setOfferToCancel(offer.id)}
                             size="sm"

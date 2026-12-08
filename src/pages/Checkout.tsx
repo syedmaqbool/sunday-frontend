@@ -18,11 +18,10 @@ import { useCart } from '@/contexts/CartContext';
 import { toast } from '@/hooks/use-toast';
 import { trackEvent } from '@/lib/analytics';
 import { getErrorToastOptions } from '@/lib/errorToast';
-import { startPayFastHandoff } from '@/lib/payfast';
+import { submitPayFastCheckout } from '@/lib/payfast';
 import {
   useCheckoutQuoteMutation,
-  useCreateCheckoutMutation,
-  useStartPayFastCheckoutMutation,
+  useCreateCheckoutSessionMutation,
 } from '@/queries/checkout.query';
 import { getListingMediaUrls } from '@/queries/marketplace.query';
 
@@ -87,7 +86,7 @@ function buildCheckoutPayload(
 }
 
 function Checkout() {
-  const { clearCart, isHydrated, items, removeItem, totalItems, totalPrice } = useCart();
+  const { isHydrated, items, removeItem, totalItems, totalPrice } = useCart();
   const { user } = useAuth();
   const navigate = useNavigate();
   const [placing, setPlacing] = useState(false);
@@ -105,8 +104,7 @@ function Checkout() {
   const currentQuoteRequestKey = useRef('');
   const currentListingIdsKey = useRef('');
   const { mutateAsync: requestCheckoutQuote } = useCheckoutQuoteMutation();
-  const { mutateAsync: createCheckout } = useCreateCheckoutMutation();
-  const { mutateAsync: startPayFastCheckout } = useStartPayFastCheckoutMutation();
+  const { mutateAsync: createCheckoutSession } = useCreateCheckoutSessionMutation();
   const shippingForm = useForm<ShippingFormValues>({
     defaultValues: {
       address: '',
@@ -283,30 +281,20 @@ function Checkout() {
     if (!currentQuote || placing) return;
 
     setPlacing(true);
-    let orderId: string;
     try {
-      const response = await createCheckout(
+      const response = await createCheckoutSession(
         buildCheckoutPayload(shipping, listingIds, currentQuote),
       );
-      orderId = response.data.order.id;
+      submitPayFastCheckout({
+        fields: response.data.fields,
+        paymentUrl: response.data.paymentUrl,
+      });
     } catch (error: unknown) {
       setPlacing(false);
       if (!applyChangedCheckoutQuote(error)) {
-        toast(getErrorToastOptions(error, 'Order failed'));
-      }
-      return;
-    }
-
-    // The cart stays intact through the handoff; PaymentReturn clears it when the buyer returns.
-    await startPayFastHandoff(
-      () => startPayFastCheckout(orderId),
-      error => {
-        setPlacing(false);
         toast(getErrorToastOptions(error, 'PayFast checkout could not be started.'));
-        clearCart();
-        navigate(`/order-confirmation/${orderId}`, { replace: true });
-      },
-    );
+      }
+    }
   };
 
   const handlePlaceOrder: SubmitHandler<ShippingFormValues> = async shipping => {

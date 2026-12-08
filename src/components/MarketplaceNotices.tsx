@@ -1,5 +1,4 @@
-import { AlertTriangle, ExternalLink, Info } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { AlertTriangle, Info } from 'lucide-react';
 
 export function SoldListingNotice() {
   return (
@@ -35,33 +34,6 @@ export function SellerShipmentNotice() {
         "
       >
         Please add full details for shipment to ensure no refund disputes.
-      </p>
-    </div>
-  );
-}
-
-export function CheckoutDispatchNotice() {
-  return (
-    <div className="mt-3 flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2">
-      <AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0 text-amber-600" />
-      <p
-        className="
-          text-xs text-amber-800
-          dark:text-amber-300
-        "
-      >
-        Item will be dispatched within 3 working days after payment is verified by admin.{' '}
-        <Link
-          to="/terms"
-          className="
-            inline-flex items-center gap-1 font-semibold underline underline-offset-2
-            hover:text-amber-700
-            dark:hover:text-amber-200
-          "
-        >
-          More info
-          <ExternalLink className="h-3 w-3" />
-        </Link>
       </p>
     </div>
   );

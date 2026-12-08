@@ -7,7 +7,6 @@ import { Controller, useForm, useWatch } from 'react-hook-form';
 import { Link, useNavigate } from 'react-router-dom';
 import { z } from 'zod';
 import Footer from '@/components/Footer';
-import { CheckoutDispatchNotice } from '@/components/MarketplaceNotices';
 import Navbar from '@/components/Navbar';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -751,7 +750,6 @@ function Checkout() {
               >
                 {placing ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Place Order'}
               </Button>
-              <CheckoutDispatchNotice />
             </div>
           </div>
         </div>

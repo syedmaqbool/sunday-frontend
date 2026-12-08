@@ -1,8 +1,6 @@
 import { render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vite-plus/test';
 import {
-  CheckoutDispatchNotice,
   ListingDetailsNotice,
   SellerShipmentNotice,
   SoldListingNotice,
@@ -35,20 +33,5 @@ describe('marketplace notices', () => {
     expect(
       screen.getByText('Please add full details for shipment to ensure no refund disputes.'),
     ).toBeInTheDocument();
-  });
-
-  it('links the dispatch notice to the terms page', () => {
-    render(
-      <MemoryRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
-        <CheckoutDispatchNotice />
-      </MemoryRouter>,
-    );
-
-    expect(
-      screen.getByText(
-        'Item will be dispatched within 3 working days after payment is verified by admin.',
-      ),
-    ).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'More info' })).toHaveAttribute('href', '/terms');
   });
 });
